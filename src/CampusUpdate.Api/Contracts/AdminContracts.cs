@@ -124,7 +124,16 @@ public sealed record InstitutionAdministratorResponse(
 public sealed record UpdateInstitutionAdministratorRequest(UserRole Role, bool IsActive);
 
 public sealed record UpdateAdminUserRequest(UserRole Role, bool IsActive);
-public sealed record AdminUserResponse(Guid Id, string Email, UserRole Role, Guid InstitutionId, bool IsActive);
+public sealed record ReplaceAdminUserRequest(
+    [Required, EmailAddress, MaxLength(320)] string Email,
+    [Required, MaxLength(100)] string FirstName,
+    [Required, MaxLength(100)] string LastName,
+    Guid InstitutionId,
+    UserRole Role,
+    bool IsActive);
+public sealed record AdminUserResponse(
+    Guid Id, string Email, UserRole Role, Guid InstitutionId, bool IsActive,
+    string FirstName, string LastName);
 
 public sealed record AdminUserListItemResponse(
     Guid Id,

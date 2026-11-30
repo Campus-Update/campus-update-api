@@ -235,9 +235,67 @@ public sealed class AccessControlTests : IDisposable
         var id = Login(UserRole.SuperAdmin);
         Assert.Equal(HttpStatusCode.Forbidden, (await _client.PatchAsJsonAsync($"/api/v1/admin/users/{id}",
             new UpdateAdminUserRequest(UserRole.Student, false))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _client.PutAsJsonAsync($"/api/v1/admin/users/{id}",
+            new ReplaceAdminUserRequest("admin@example.test", "Admin", "Account",
+                _factory.SchoolId, UserRole.Student, false))).StatusCode);
         var (studentId, _) = _factory.AddUser(UserRole.Student);
         Assert.Equal(HttpStatusCode.BadRequest, (await _client.PatchAsJsonAsync($"/api/v1/admin/users/{studentId}",
             new UpdateAdminUserRequest(UserRole.SuperAdmin, true))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _client.PutAsJsonAsync($"/api/v1/admin/users/{studentId}",
+            new ReplaceAdminUserRequest("student@example.test", "Student", "Account",
+                _factory.SchoolId, UserRole.SuperAdmin, true))).StatusCode);
+    }
+
+    [Fact]
+    public async Task SuperAdminCanReplaceEditableUserFieldsAndInstitution()
+    {
+        var (userId, _) = _factory.AddUser(UserRole.Student);
+        Login(UserRole.SuperAdmin);
+        var request = new ReplaceAdminUserRequest(
+            "  UPDATED@example.test  ", "  Ada  ", "  Okafor  ",
+            _factory.OtherSchoolId, UserRole.Staff, true);
+
+        var response = await _client.PutAsJsonAsync($"/api/v1/admin/users/{userId}", request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.Content.ReadFromJsonAsync<AdminUserResponse>(JsonOptions);
+        Assert.NotNull(updated);
+        Assert.Equal("updated@example.test", updated.Email);
+        Assert.Equal("Ada", updated.FirstName);
+        Assert.Equal("Okafor", updated.LastName);
+        Assert.Equal(_factory.OtherSchoolId, updated.InstitutionId);
+        Assert.Equal(UserRole.Staff, updated.Role);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+        var user = await db.Users.SingleAsync(x => x.Id == userId);
+        Assert.Equal("updated@example.test", user.Email);
+        Assert.Equal(_factory.OtherSchoolId, user.InstitutionId);
+        Assert.Contains(await db.AuditLogs.ToListAsync(), x => x.Action == "UserAccessUpdated" && x.TargetId == userId);
+    }
+
+    [Fact]
+    public async Task ReplaceUserRejectsDuplicateLeadAndInvalidatesOldInstitutionToken()
+    {
+        var (userId, oldToken) = _factory.AddUser(UserRole.Student);
+        Login(UserRole.SuperAdmin);
+        var url = $"/api/v1/admin/users/{userId}";
+
+        Assert.Equal(HttpStatusCode.Conflict, (await _client.PutAsJsonAsync(url,
+            new ReplaceAdminUserRequest("author@example.test", "Student", "One",
+                _factory.SchoolId, UserRole.Student, true))).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await _client.PutAsJsonAsync(url,
+            new ReplaceAdminUserRequest("student@example.test", "Student", "One",
+                _factory.OtherSchoolId, UserRole.LeadSchoolAdmin, true))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _client.PutAsJsonAsync(url,
+            new ReplaceAdminUserRequest("student@example.test", "Student", "One",
+                Guid.NewGuid(), UserRole.Student, true))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _client.PutAsJsonAsync(url,
+            new ReplaceAdminUserRequest("student@example.test", "Student", "One",
+                _factory.OtherSchoolId, UserRole.Student, true))).StatusCode);
+
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", oldToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/v1/auth/profile")).StatusCode);
     }
 
     [Fact]
