@@ -412,7 +412,63 @@ public sealed class AdminController(CampusUpdateDbContext db, IPasswordHasher<Ap
         return Ok(ToResponse(user));
     }
 
-    private static AdminUserResponse ToResponse(AppUser user) => new(user.Id, user.Email, user.Role, user.InstitutionId, user.IsActive);
+    [HttpPut("users/{id:guid}")]
+    public async Task<ActionResult<AdminUserResponse>> ReplaceUser(
+        Guid id, ReplaceAdminUserRequest request, CancellationToken cancellationToken)
+    {
+        if (request.Role is not (UserRole.Student or UserRole.Staff or UserRole.LeadSchoolAdmin or
+            UserRole.NewsAdmin or UserRole.CalendarAdmin))
+            return BadRequest(new ProblemDetails { Title = "SuperAdmin cannot be assigned through this route." });
+        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.FirstName) ||
+            string.IsNullOrWhiteSpace(request.LastName))
+            return BadRequest(new ProblemDetails { Title = "Email, first name and last name are required." });
+
+        var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (user is null) return NotFound();
+        if (user.Role == UserRole.SuperAdmin) return Forbid();
+        if (!await db.Institutions.AnyAsync(x => x.Id == request.InstitutionId && x.IsActive, cancellationToken))
+            return BadRequest(new ProblemDetails { Title = "An active institution is required." });
+
+        var email = request.Email.Trim().ToLowerInvariant();
+        if (await db.Users.AnyAsync(x => x.Id != id && x.Email == email, cancellationToken))
+            return Conflict(new ProblemDetails { Title = "An account with this email already exists." });
+        if (request.Role == UserRole.LeadSchoolAdmin && await db.Users.AnyAsync(
+                x => x.Id != id && x.InstitutionId == request.InstitutionId && x.Role == UserRole.LeadSchoolAdmin,
+                cancellationToken))
+            return Conflict(new ProblemDetails { Title = "This institution already has a LeadSchoolAdmin." });
+
+        var previous = new { user.Email, user.FirstName, user.LastName, user.InstitutionId, user.Role, user.IsActive };
+        if (user.InstitutionId != request.InstitutionId)
+        {
+            user.FacultyId = null;
+            user.DepartmentId = null;
+            user.ProgrammeId = null;
+            user.AcademicLevelId = null;
+        }
+        if (user.Email != email)
+        {
+            user.EmailVerified = false;
+            user.EmailVerificationCodeHash = null;
+            user.EmailVerificationExpiresAt = null;
+            user.PasswordResetCodeHash = null;
+            user.PasswordResetExpiresAt = null;
+        }
+        user.Email = email;
+        user.FirstName = request.FirstName.Trim();
+        user.LastName = request.LastName.Trim();
+        user.InstitutionId = request.InstitutionId;
+        user.Role = request.Role;
+        user.IsActive = request.IsActive;
+        user.RefreshTokenHash = null;
+        user.RefreshTokenExpiresAt = null;
+        Audit("UserAccessUpdated", user.Id, user.InstitutionId,
+            new { previous, current = new { user.Email, user.FirstName, user.LastName, user.InstitutionId, user.Role, user.IsActive } });
+        await db.SaveChangesAsync(cancellationToken);
+        return Ok(ToResponse(user));
+    }
+
+    private static AdminUserResponse ToResponse(AppUser user) => new(
+        user.Id, user.Email, user.Role, user.InstitutionId, user.IsActive, user.FirstName, user.LastName);
 
     private static AdminPlatformSettingsResponse ToPlatformSettingsResponse(PlatformSettings settings) => new(
         settings.PlatformName, settings.SupportEmail, settings.SupportPhone, settings.MaintenanceMode,
