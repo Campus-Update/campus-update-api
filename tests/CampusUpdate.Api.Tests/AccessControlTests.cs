@@ -722,6 +722,7 @@ public sealed class AccessControlTests : IDisposable
             {
                 Name = "Computer Science",
                 Code = "CSC",
+                InstitutionId = _factory.SchoolId,
                 FacultyId = faculty.Id,
                 Programmes = [new CampusUpdate.Domain.Schools.Programme
                 {
@@ -765,6 +766,7 @@ public sealed class AccessControlTests : IDisposable
             {
                 Name = "Foreign Department",
                 Code = "FD",
+                InstitutionId = _factory.OtherSchoolId,
                 FacultyId = foreignFaculty.Id
             };
             db.Departments.Add(foreignDepartment);
@@ -996,7 +998,7 @@ public sealed class AccessControlTests : IDisposable
     [Fact]
     public async Task ContentMutationsAreAuditedAndVisibleToSuperAdmin()
     {
-        Login(UserRole.NewsAdmin);
+        Login(UserRole.LeadSchoolAdmin);
         var created = await _client.PostAsJsonAsync("/api/v1/content/json", Content(_factory.SchoolId));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var content = await created.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
@@ -1010,7 +1012,7 @@ public sealed class AccessControlTests : IDisposable
         Assert.NotNull(audit);
         Assert.Equal(2, audit.TotalCount);
         Assert.Contains(audit.Items, x => x.Action == "ContentCreated" && x.TargetType == "Content" &&
-            x.ActorEmail != null && x.ActorRole == UserRole.NewsAdmin && x.InstitutionName == "School A" &&
+            x.ActorEmail != null && x.ActorRole == UserRole.LeadSchoolAdmin && x.InstitutionName == "School A" &&
             x.ActionTag == "Access");
         Assert.Contains(audit.Items, x => x.Action == "ContentStatusChanged");
         var searchedAudit = await _client.GetFromJsonAsync<AdminAuditLogPageResponse>(
@@ -1020,9 +1022,9 @@ public sealed class AccessControlTests : IDisposable
     }
 
     [Fact]
-    public async Task CalendarAdminCanCreateEventSubmitForApprovalAndPublishToStudentFeed()
+    public async Task DepartmentAdminWithInstitutionWidePermissionCanCreateEventAndSubmitForApproval()
     {
-        Login(UserRole.CalendarAdmin);
+        Login(UserRole.DepartmentAdmin, canPublishInstitutionWide: true);
         var startsAt = DateTimeOffset.UtcNow.AddDays(3);
         var request = new CreateContentRequest(
             "Computing Faculty Seminar", "Join the faculty seminar.", "A seminar for students.",
@@ -1324,9 +1326,9 @@ public sealed class AccessControlTests : IDisposable
         Assert.Empty((await _client.GetFromJsonAsync<ContentResponse[]>("/api/v1/feed?category=Sports", JsonOptions))!);
     }
 
-    private Guid Login(UserRole role)
+    private Guid Login(UserRole role, bool canPublishInstitutionWide = false)
     {
-        var (id, token) = _factory.AddUser(role);
+        var (id, token) = _factory.AddUser(role, canPublishInstitutionWide: canPublishInstitutionWide);
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return id;
     }
