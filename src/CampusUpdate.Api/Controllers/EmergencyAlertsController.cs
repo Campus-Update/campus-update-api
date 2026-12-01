@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CampusUpdate.Api.Controllers;
 
 [ApiController]
-[Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]
+[Authorize(Roles = "LeadSchoolAdmin,FacultyAdmin,DepartmentAdmin,CourseRep,SuperAdmin")]
 [Route("api/v1/emergency-alerts")]
 public sealed class EmergencyAlertsController(
     CampusUpdateDbContext db,
@@ -29,6 +29,10 @@ public sealed class EmergencyAlertsController(
         var sender = await db.Users.AsNoTracking().Include(x => x.Institution)
             .SingleOrDefaultAsync(x => x.Id == userId && x.IsActive, cancellationToken);
         if (sender is null) return Unauthorized();
+        if (sender.Role == UserRole.CourseRep ||
+            (sender.Role is not (UserRole.LeadSchoolAdmin or UserRole.SuperAdmin) &&
+            (!sender.AdminPermissions.CanBroadcastEmergency || !sender.AdminPermissions.CanPublishInstitutionWide)))
+            return Forbid();
         if (!sender.Institution.IsActive)
             return BadRequest(new ProblemDetails { Title = "The institution is not active." });
         if (string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Body))

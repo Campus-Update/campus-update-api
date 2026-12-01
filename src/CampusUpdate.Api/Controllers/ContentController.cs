@@ -51,10 +51,12 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
             var managedQuery = db.ContentItems.AsNoTracking().AsQueryable();
             if (user.Role != UserRole.SuperAdmin)
                 managedQuery = managedQuery.Where(x => x.Audiences.Any(a => a.InstitutionId == user.InstitutionId));
-            if (user.Role == UserRole.NewsAdmin)
-                managedQuery = managedQuery.Where(x => x.Type == ContentType.News || x.Type == ContentType.Announcement);
-            else if (user.Role == UserRole.CalendarAdmin)
-                managedQuery = managedQuery.Where(x => x.Type == ContentType.Event);
+            if (user.Role == UserRole.FacultyAdmin && !user.AdminPermissions.CanPublishInstitutionWide)
+                managedQuery = managedQuery.Where(x => x.Audiences.All(a => a.FacultyId == user.FacultyId));
+            if (user.Role == UserRole.DepartmentAdmin && !user.AdminPermissions.CanPublishInstitutionWide)
+                managedQuery = managedQuery.Where(x => x.Audiences.All(a => a.DepartmentId == user.DepartmentId));
+            if (user.Role == UserRole.CourseRep)
+                managedQuery = managedQuery.Where(x => x.Audiences.All(a => a.AcademicLevelId == user.AcademicLevelId));
             if (status.HasValue)
                 managedQuery = managedQuery.Where(x => x.Status == status.Value);
             if (type.HasValue)
@@ -170,7 +172,7 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         return Ok(await AddSignedImageUrlsAsync(items, cancellationToken));
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,NewsAdmin,CalendarAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,FacultyAdmin,DepartmentAdmin,CourseRep,SuperAdmin")]
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<ContentResponse>> Update(Guid id, UpdateContentRequest request, CancellationToken cancellationToken)
     {
@@ -179,15 +181,17 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         var item = await db.ContentItems.Include(x => x.Audiences).SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (item is null) return NotFound();
         if (!user.Role.CanManageContent(item.Type)) return Forbid();
+        if (!CanEdit(user) || item.Audiences.Any(a => !CanTarget(user, a))) return Forbid();
         if (user.Role != UserRole.SuperAdmin && item.Audiences.Any(a => a.InstitutionId != user.InstitutionId)) return Forbid();
         if (item.Type == ContentType.Announcement && request.Urgency == UrgencyLevel.Urgent &&
-            user.Role != UserRole.LeadSchoolAdmin)
+            !CanPublishUrgent(user))
             return Forbid();
         if (item.Status is ContentStatus.Published or ContentStatus.Archived) return Conflict(new ProblemDetails { Title = "Published content must be archived before editing." });
         var previousStatus = item.Status;
         if (request.Audiences is null || request.Audiences.Count == 0)
             return BadRequest(new ProblemDetails { Title = "At least one audience is required." });
         if (user.Role != UserRole.SuperAdmin && request.Audiences.Any(a => a.InstitutionId != user.InstitutionId)) return Forbid();
+        if (request.Audiences.Any(a => !CanTarget(user, a))) return Forbid();
         foreach (var audience in request.Audiences)
             if (!await AudienceIsValid(audience, cancellationToken)) return BadRequest(new ProblemDetails { Title = "The selected audience hierarchy is invalid." });
         if (request.EventEndsAt < request.EventStartsAt) return BadRequest(new ProblemDetails { Title = "EventEndsAt cannot be before EventStartsAt." });
@@ -204,7 +208,7 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         return Ok(await ToResponseAsync(item, cancellationToken));
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,NewsAdmin,CalendarAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,FacultyAdmin,DepartmentAdmin,CourseRep,SuperAdmin")]
     [HttpPatch("{id:guid}/status")]
     public async Task<ActionResult<ContentResponse>> ChangeStatus(Guid id, ChangeContentStatusRequest request, CancellationToken cancellationToken)
     {
@@ -213,13 +217,15 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         var item = await db.ContentItems.Include(x => x.Audiences).SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (item is null) return NotFound();
         if (!user.Role.CanManageContent(item.Type)) return Forbid();
+        if (item.Audiences.Any(a => !CanTarget(user, a))) return Forbid();
         if (user.Role != UserRole.SuperAdmin && item.Audiences.Any(a => a.InstitutionId != user.InstitutionId)) return Forbid();
         var allowed = request.Status switch
         {
             ContentStatus.PendingApproval => item.Status == ContentStatus.Draft,
-            ContentStatus.Published => (user.Role is UserRole.SuperAdmin or UserRole.LeadSchoolAdmin) && item.Status == ContentStatus.PendingApproval,
-            ContentStatus.Rejected => (user.Role is UserRole.SuperAdmin or UserRole.LeadSchoolAdmin) && item.Status == ContentStatus.PendingApproval,
-            ContentStatus.Archived => item.Status == ContentStatus.Published,
+            ContentStatus.Published => (CanApprove(user) && item.Status == ContentStatus.PendingApproval) ||
+                (CanPublish(user) && item.Status == ContentStatus.Draft),
+            ContentStatus.Rejected => CanApprove(user) && item.Status == ContentStatus.PendingApproval,
+            ContentStatus.Archived => CanManage(user) && item.Status == ContentStatus.Published,
             _ => false
         };
         if (!allowed)
@@ -228,6 +234,9 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
                 Title = "Invalid content status transition.",
                 Detail = $"Cannot change {item.Status} to {request.Status}. Submit a Draft as PendingApproval before publishing or rejecting it."
             });
+        if (request.Status == ContentStatus.Published && item.Urgency == UrgencyLevel.Urgent && !CanPublishUrgent(user))
+            return Forbid();
+        if (request.Status == ContentStatus.PendingApproval && !CanCreate(user)) return Forbid();
         if (user.Role == UserRole.LeadSchoolAdmin && item.AuthorId == user.Id &&
             request.Status is ContentStatus.Published or ContentStatus.Rejected)
             return Forbid();
@@ -241,7 +250,7 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         return Ok(await ToResponseAsync(item, cancellationToken));
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,NewsAdmin,CalendarAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,FacultyAdmin,DepartmentAdmin,CourseRep,SuperAdmin")]
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
@@ -250,6 +259,7 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         var item = await db.ContentItems.Include(x => x.Audiences).SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (item is null) return NotFound();
         if (!user.Role.CanManageContent(item.Type)) return Forbid();
+        if (!CanManage(user) || item.Audiences.Any(a => !CanTarget(user, a))) return Forbid();
         if (user.Role != UserRole.SuperAdmin && item.Audiences.Any(a => a.InstitutionId != user.InstitutionId)) return Forbid();
         var institutionId = item.Audiences.First().InstitutionId;
         item.Status = ContentStatus.Archived;
@@ -257,7 +267,7 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         await db.SaveChangesAsync(cancellationToken); return NoContent();
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,NewsAdmin,CalendarAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,FacultyAdmin,DepartmentAdmin,CourseRep,SuperAdmin")]
     [HttpPost("json")]
     public async Task<ActionResult<ContentResponse>> Create(CreateContentRequest request, CancellationToken cancellationToken)
     {
@@ -268,13 +278,15 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
             return Unauthorized();
         if (!author.Role.CanManageContent(request.Type))
             return Forbid();
+        if (!CanCreate(author)) return Forbid();
         if (request.Type == ContentType.Announcement && request.Urgency == UrgencyLevel.Urgent &&
-            author.Role != UserRole.LeadSchoolAdmin)
+            !CanPublishUrgent(author))
             return Forbid();
         if (request.Audiences is null || request.Audiences.Count == 0)
             return BadRequest(new ProblemDetails { Title = "At least one audience is required." });
         if (author.Role != UserRole.SuperAdmin && request.Audiences.Any(x => x.InstitutionId != author.InstitutionId))
             return Forbid();
+        if (request.Audiences.Any(a => !CanTarget(author, a))) return Forbid();
         foreach (var audience in request.Audiences)
         {
             if (!await AudienceIsValid(audience, cancellationToken))
@@ -323,7 +335,7 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
     }
 
     /// <summary>Creates a content item and uploads its cover image in one multipart request.</summary>
-    [Authorize(Roles = "LeadSchoolAdmin,NewsAdmin,CalendarAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,FacultyAdmin,DepartmentAdmin,CourseRep,SuperAdmin")]
     [HttpPost]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(6 * 1024 * 1024)]
@@ -415,17 +427,20 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
             return Unauthorized();
         var isInstitutionAdministrator = user.Role.IsInstitutionAdministrator();
         var managesAllContent = user.Role is UserRole.LeadSchoolAdmin or UserRole.SuperAdmin;
-        var manageableContentTypes = user.Role switch
-        {
-            UserRole.NewsAdmin => new[] { ContentType.News, ContentType.Announcement },
-            UserRole.CalendarAdmin => new[] { ContentType.Event },
-            _ => Array.Empty<ContentType>()
-        };
+        var scopedFacultyId = user.Role == UserRole.FacultyAdmin && !user.AdminPermissions.CanPublishInstitutionWide ? user.FacultyId : null;
+        var scopedDepartmentId = user.Role == UserRole.DepartmentAdmin && !user.AdminPermissions.CanPublishInstitutionWide ? user.DepartmentId : null;
+        var scopedLevelId = user.Role == UserRole.CourseRep ? user.AcademicLevelId : null;
 
         var item = await db.ContentItems.AsNoTracking()
             .Where(x => x.Id == id && (user.Role == UserRole.SuperAdmin ||
-                (isInstitutionAdministrator && (managesAllContent || manageableContentTypes.Contains(x.Type)) &&
-                 x.Audiences.Any(a => a.InstitutionId == user.InstitutionId)) ||
+                (isInstitutionAdministrator &&
+                 x.Audiences.Any() && x.Audiences.All(a => a.InstitutionId == user.InstitutionId &&
+                    (managesAllContent ||
+                     (scopedFacultyId != null && a.FacultyId == scopedFacultyId) ||
+                     (scopedDepartmentId != null && a.DepartmentId == scopedDepartmentId) ||
+                     (scopedLevelId != null && a.DepartmentId == user.DepartmentId &&
+                      a.ProgrammeId == user.ProgrammeId && a.AcademicLevelId == scopedLevelId) ||
+                     (user.Role != UserRole.CourseRep && user.AdminPermissions.CanPublishInstitutionWide && a.InstitutionId == user.InstitutionId)))) ||
                 (x.Status == ContentStatus.Published && x.Audiences.Any(a =>
                     a.InstitutionId == user.InstitutionId &&
                 (a.TargetAudience == TargetAudience.All || (a.TargetAudience == TargetAudience.Students && user.Role == UserRole.Student) || (a.TargetAudience == TargetAudience.Staff && user.Role == UserRole.Staff)) &&
@@ -466,16 +481,18 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         if (!await db.Institutions.AnyAsync(x => x.Id == audience.InstitutionId && x.IsActive, cancellationToken))
             return false;
         if (audience.FacultyId is not null && !await db.Faculties.AnyAsync(
-                x => x.Id == audience.FacultyId && x.InstitutionId == audience.InstitutionId, cancellationToken))
+                x => x.Id == audience.FacultyId && x.InstitutionId == audience.InstitutionId && x.IsActive, cancellationToken))
             return false;
-        if (audience.DepartmentId is not null && (audience.FacultyId is null || !await db.Departments.AnyAsync(
-                x => x.Id == audience.DepartmentId && x.FacultyId == audience.FacultyId, cancellationToken)))
+        if (audience.DepartmentId is not null && !await db.Departments.AnyAsync(
+                x => x.Id == audience.DepartmentId && x.InstitutionId == audience.InstitutionId &&
+                    x.FacultyId == audience.FacultyId && x.IsActive &&
+                    (x.Faculty == null || x.Faculty.IsActive), cancellationToken))
             return false;
         if (audience.ProgrammeId is not null && (audience.DepartmentId is null || !await db.Programmes.AnyAsync(
-                x => x.Id == audience.ProgrammeId && x.DepartmentId == audience.DepartmentId, cancellationToken)))
+                x => x.Id == audience.ProgrammeId && x.DepartmentId == audience.DepartmentId && x.IsActive, cancellationToken)))
             return false;
         if (audience.AcademicLevelId is not null && (audience.ProgrammeId is null || !await db.AcademicLevels.AnyAsync(
-                x => x.Id == audience.AcademicLevelId && x.ProgrammeId == audience.ProgrammeId, cancellationToken)))
+                x => x.Id == audience.AcademicLevelId && x.ProgrammeId == audience.ProgrammeId && x.IsActive, cancellationToken)))
             return false;
         return true;
     }
@@ -483,6 +500,30 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
     private async Task<AppUser?> CurrentUser(CancellationToken cancellationToken) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
             ? await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.IsActive, cancellationToken) : null;
+
+    private static bool IsLead(AppUser user) => user.Role is UserRole.LeadSchoolAdmin or UserRole.SuperAdmin;
+    private static bool CanCreate(AppUser user) => IsLead(user) || user.AdminPermissions.CanCreate;
+    private static bool CanEdit(AppUser user) => IsLead(user) || user.AdminPermissions.CanEdit;
+    private static bool CanPublish(AppUser user) => IsLead(user) || user.AdminPermissions.CanPublish;
+    private static bool CanApprove(AppUser user) => IsLead(user) || user.AdminPermissions.CanApprove;
+    private static bool CanManage(AppUser user) => IsLead(user) || user.AdminPermissions.CanManage;
+    private static bool CanPublishUrgent(AppUser user) => IsLead(user) || user.AdminPermissions.CanPublishUrgent;
+    private static bool CanTarget(AppUser user, ContentAudience audience) =>
+        CanTarget(user, audience.InstitutionId, audience.FacultyId, audience.DepartmentId,
+            audience.ProgrammeId, audience.AcademicLevelId);
+    private static bool CanTarget(AppUser user, AudienceRequest audience) =>
+        CanTarget(user, audience.InstitutionId, audience.FacultyId, audience.DepartmentId,
+            audience.ProgrammeId, audience.AcademicLevelId);
+    private static bool CanTarget(AppUser user, Guid institutionId, Guid? facultyId, Guid? departmentId,
+        Guid? programmeId, Guid? academicLevelId) =>
+        user.Role == UserRole.SuperAdmin || (institutionId == user.InstitutionId &&
+            (user.Role == UserRole.LeadSchoolAdmin ||
+             (user.Role != UserRole.CourseRep && user.AdminPermissions.CanPublishInstitutionWide && user.Role.IsInstitutionAdministrator()) ||
+             (user.Role == UserRole.FacultyAdmin && facultyId == user.FacultyId) ||
+             (user.Role == UserRole.DepartmentAdmin && facultyId == user.FacultyId && departmentId == user.DepartmentId) ||
+             (user.Role == UserRole.CourseRep && departmentId == user.DepartmentId &&
+              programmeId == user.ProgrammeId && academicLevelId == user.AcademicLevelId) ||
+             false));
 
     private static ContentAudience ToAudience(AudienceRequest a) => new() { TargetAudience = a.TargetAudience, InstitutionId = a.InstitutionId, FacultyId = a.FacultyId, DepartmentId = a.DepartmentId, ProgrammeId = a.ProgrammeId, AcademicLevelId = a.AcademicLevelId };
     private static AudienceRequest ToAudienceResponse(ContentAudience a) => new(

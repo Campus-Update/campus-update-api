@@ -11,8 +11,10 @@ public enum UserRole
     // stable values while the migration upgrades existing account rows.
     SuperAdmin = 3,
     LeadSchoolAdmin = 4,
-    NewsAdmin = 5,
-    CalendarAdmin = 6
+    // Numeric values 2, 5, and 6 are retired and remain reserved.
+    FacultyAdmin = 7,
+    DepartmentAdmin = 8,
+    CourseRep = 9
 }
 
 public enum NotificationSummaryCadence
@@ -52,9 +54,22 @@ public sealed class AppUser : Entity
     public Programme? Programme { get; set; }
     public Guid? AcademicLevelId { get; set; }
     public AcademicLevel? AcademicLevel { get; set; }
+    public AdminPermissions AdminPermissions { get; set; } = new();
     public FeedPreference FeedPreference { get; set; } = null!;
     public string? RefreshTokenHash { get; set; }
     public DateTimeOffset? RefreshTokenExpiresAt { get; set; }
+}
+
+public sealed class AdminPermissions
+{
+    public bool CanCreate { get; set; } = true;
+    public bool CanEdit { get; set; } = true;
+    public bool CanPublish { get; set; }
+    public bool CanApprove { get; set; }
+    public bool CanManage { get; set; }
+    public bool CanPublishInstitutionWide { get; set; }
+    public bool CanPublishUrgent { get; set; }
+    public bool CanBroadcastEmergency { get; set; }
 }
 
 public sealed class FeedPreference : Entity

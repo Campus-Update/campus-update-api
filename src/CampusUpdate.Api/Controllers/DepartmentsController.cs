@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CampusUpdate.Api.Controllers;
 
 [ApiController]
-[Authorize(Roles = "LeadSchoolAdmin,NewsAdmin,CalendarAdmin,SuperAdmin")]
+[Authorize(Roles = "LeadSchoolAdmin,FacultyAdmin,DepartmentAdmin,CourseRep,SuperAdmin")]
 [Route("api/v1/departments")]
 public sealed class DepartmentsController(CampusUpdateDbContext db) : ControllerBase
 {
@@ -28,14 +28,14 @@ public sealed class DepartmentsController(CampusUpdateDbContext db) : Controller
         }
 
         var query = db.Departments.AsNoTracking()
-            .Include(x => x.Faculty).ThenInclude(x => x.Institution)
+            .Include(x => x.Institution).Include(x => x.Faculty)
             .Include(x => x.Programmes).ThenInclude(x => x.Levels)
             .AsQueryable();
         if (institutionId.HasValue)
-            query = query.Where(x => x.Faculty.InstitutionId == institutionId.Value);
+            query = query.Where(x => x.InstitutionId == institutionId.Value);
 
-        var departments = await query.OrderBy(x => x.Faculty.Institution.Name)
-            .ThenBy(x => x.Faculty.Name).ThenBy(x => x.Name)
+        var departments = await query.OrderBy(x => x.Institution.Name)
+            .ThenBy(x => x.Faculty != null ? x.Faculty.Name : "").ThenBy(x => x.Name)
             .ToListAsync(cancellationToken);
         return Ok(departments.Select(ToResponse).ToArray());
     }
@@ -46,11 +46,11 @@ public sealed class DepartmentsController(CampusUpdateDbContext db) : Controller
         var user = await CurrentUser(cancellationToken);
         if (user is null) return Unauthorized();
         var department = await db.Departments.AsNoTracking()
-            .Include(x => x.Faculty).ThenInclude(x => x.Institution)
+            .Include(x => x.Institution).Include(x => x.Faculty)
             .Include(x => x.Programmes).ThenInclude(x => x.Levels)
             .SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (department is null ||
-            (user.Role != UserRole.SuperAdmin && department.Faculty.InstitutionId != user.InstitutionId))
+            (user.Role != UserRole.SuperAdmin && department.InstitutionId != user.InstitutionId))
             return NotFound();
         return Ok(ToResponse(department));
     }
@@ -65,9 +65,9 @@ public sealed class DepartmentsController(CampusUpdateDbContext db) : Controller
         department.Name,
         department.Code,
         department.FacultyId,
-        department.Faculty.Name,
-        department.Faculty.InstitutionId,
-        department.Faculty.Institution.Name,
+        department.Faculty?.Name,
+        department.InstitutionId,
+        department.Institution.Name,
         department.Programmes.OrderBy(x => x.Name).Select(programme => new ProgrammeResponse(
             programme.Id,
             programme.Name,

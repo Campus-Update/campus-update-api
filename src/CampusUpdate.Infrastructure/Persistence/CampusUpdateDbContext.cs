@@ -13,6 +13,7 @@ public sealed class CampusUpdateDbContext(DbContextOptions<CampusUpdateDbContext
     public DbSet<Institution> Institutions => Set<Institution>();
     public DbSet<PlatformSettings> PlatformSettings => Set<PlatformSettings>();
     public DbSet<Faculty> Faculties => Set<Faculty>();
+    public DbSet<College> Colleges => Set<College>();
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<Programme> Programmes => Set<Programme>();
     public DbSet<AcademicLevel> AcademicLevels => Set<AcademicLevel>();
@@ -92,18 +93,28 @@ public sealed class CampusUpdateDbContext(DbContextOptions<CampusUpdateDbContext
             entity.HasIndex(x => x.Slug).IsUnique();
         });
 
-        modelBuilder.Entity<Faculty>(entity =>
+        modelBuilder.Entity<College>(entity =>
         {
             entity.Property(x => x.Name).HasMaxLength(200);
             entity.Property(x => x.Code).HasMaxLength(30);
             entity.HasIndex(x => new { x.InstitutionId, x.Code }).IsUnique();
         });
 
+        modelBuilder.Entity<Faculty>(entity =>
+        {
+            entity.Property(x => x.Name).HasMaxLength(200);
+            entity.Property(x => x.Code).HasMaxLength(30);
+            entity.HasIndex(x => new { x.InstitutionId, x.Code }).IsUnique();
+            entity.HasOne(x => x.College).WithMany(x => x.Faculties).OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<Department>(entity =>
         {
             entity.Property(x => x.Name).HasMaxLength(200);
             entity.Property(x => x.Code).HasMaxLength(30);
-            entity.HasIndex(x => new { x.FacultyId, x.Code }).IsUnique();
+            entity.HasIndex(x => new { x.InstitutionId, x.Code }).IsUnique();
+            entity.HasOne(x => x.Institution).WithMany(x => x.Departments).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Faculty).WithMany(x => x.Departments).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Programme>(entity =>
@@ -136,6 +147,7 @@ public sealed class CampusUpdateDbContext(DbContextOptions<CampusUpdateDbContext
     {
         modelBuilder.Entity<AppUser>(entity =>
         {
+            entity.OwnsOne(x => x.AdminPermissions);
             entity.Property(x => x.GoogleSubject).HasMaxLength(255);
             entity.HasIndex(x => x.GoogleSubject).IsUnique().HasFilter("\"GoogleSubject\" IS NOT NULL");
             entity.Property(x => x.Email).HasMaxLength(320);

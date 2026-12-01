@@ -94,7 +94,7 @@ public sealed class AdminController(CampusUpdateDbContext db, IPasswordHasher<Ap
                 db.Users.Count(u => u.InstitutionId == x.Id && u.Role == UserRole.Staff),
                 db.Users.Count(u => u.InstitutionId == x.Id &&
                     (u.Role == UserRole.LeadSchoolAdmin ||
-                     u.Role == UserRole.NewsAdmin || u.Role == UserRole.CalendarAdmin)),
+                     u.Role == UserRole.FacultyAdmin || u.Role == UserRole.DepartmentAdmin || u.Role == UserRole.CourseRep)),
                 db.ContentItems.Count(c => c.Status == ContentStatus.Published &&
                     c.Audiences.Any(a => a.InstitutionId == x.Id)),
                 db.UserActivities.Where(a => a.InstitutionId == x.Id && a.UserId != null && a.OccurredAt >= activeSince)
@@ -108,7 +108,7 @@ public sealed class AdminController(CampusUpdateDbContext db, IPasswordHasher<Ap
     public async Task<ActionResult<AdminSchoolDetailResponse>> GetSchool(Guid id, CancellationToken cancellationToken)
     {
         var school = await db.Institutions.AsNoTracking()
-            .Include(x => x.Faculties).ThenInclude(x => x.Departments).ThenInclude(x => x.Programmes).ThenInclude(x => x.Levels)
+            .WithStructure()
             .SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (school is null) return NotFound();
 
@@ -116,17 +116,17 @@ public sealed class AdminController(CampusUpdateDbContext db, IPasswordHasher<Ap
         var staffCount = await db.Users.CountAsync(x => x.InstitutionId == id && x.Role == UserRole.Staff, cancellationToken);
         var adminCount = await db.Users.CountAsync(x => x.InstitutionId == id &&
             (x.Role == UserRole.LeadSchoolAdmin ||
-             x.Role == UserRole.NewsAdmin || x.Role == UserRole.CalendarAdmin), cancellationToken);
+             x.Role == UserRole.FacultyAdmin || x.Role == UserRole.DepartmentAdmin || x.Role == UserRole.CourseRep), cancellationToken);
         var liveContentCount = await db.ContentItems.CountAsync(x => x.Status == ContentStatus.Published &&
             x.Audiences.Any(a => a.InstitutionId == id), cancellationToken);
-        var faculties = school.Faculties.OrderBy(x => x.Name).Select(f => new FacultyResponse(
-            f.Id, f.Name, f.Code, f.Departments.OrderBy(d => d.Name).Select(d => new DepartmentResponse(
-                d.Id, d.Name, d.Code, d.Programmes.OrderBy(p => p.Name).Select(p => new ProgrammeResponse(
-                    p.Id, p.Name, p.Code, p.Levels.OrderBy(l => l.SortOrder)
-                        .Select(l => new AcademicLevelResponse(l.Id, l.Name, l.SortOrder)).ToArray())).ToArray())).ToArray())).ToArray();
+        var faculties = SchoolStructureResponses.Faculties(school, activeOnly: false);
 
         return Ok(new AdminSchoolDetailResponse(school.Id, school.Name, school.Slug, school.State, school.Acronym,
-            school.LogoUrl, school.IsActive, studentCount, staffCount, adminCount, liveContentCount, faculties));
+            school.LogoUrl, school.IsActive, studentCount, staffCount, adminCount, liveContentCount, faculties)
+        {
+            Colleges = SchoolStructureResponses.Colleges(school, activeOnly: false),
+            Departments = SchoolStructureResponses.DirectDepartments(school, activeOnly: false)
+        });
     }
 
     [HttpGet("users")]
@@ -416,9 +416,8 @@ public sealed class AdminController(CampusUpdateDbContext db, IPasswordHasher<Ap
     public async Task<ActionResult<AdminUserResponse>> ReplaceUser(
         Guid id, ReplaceAdminUserRequest request, CancellationToken cancellationToken)
     {
-        if (request.Role is not (UserRole.Student or UserRole.Staff or UserRole.LeadSchoolAdmin or
-            UserRole.NewsAdmin or UserRole.CalendarAdmin))
-            return BadRequest(new ProblemDetails { Title = "SuperAdmin cannot be assigned through this route." });
+        if (request.Role is not (UserRole.Student or UserRole.Staff or UserRole.LeadSchoolAdmin))
+            return BadRequest(new ProblemDetails { Title = "Assign scoped sub-admin roles through /api/v1/admin/administrators." });
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.FirstName) ||
             string.IsNullOrWhiteSpace(request.LastName))
             return BadRequest(new ProblemDetails { Title = "Email, first name and last name are required." });
