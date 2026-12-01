@@ -50,7 +50,7 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
         return Ok(calendar);
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,CalendarAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]
     [HttpGet("manage")]
     public async Task<ActionResult<IReadOnlyList<AcademicCalendarResponse>>> ListForManagement(
         [FromQuery] Guid? institutionId,
@@ -79,7 +79,7 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
         return Ok(response);
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,CalendarAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]
     [HttpPost("json")]
     public async Task<ActionResult<AcademicCalendarResponse>> Create(
         CreateAcademicCalendarRequest request,
@@ -123,7 +123,7 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
         return Created("/api/v1/calendar/latest", response);
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,CalendarAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<AcademicCalendarResponse>> Replace(Guid id, CreateAcademicCalendarRequest request, CancellationToken cancellationToken)
     {
@@ -251,7 +251,7 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
         return Ok(await ToSignedResponse(calendar, cancellationToken));
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,CalendarAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]
     [HttpPost("{id:guid}/submit")]
     public async Task<ActionResult<AcademicCalendarResponse>> SubmitForApproval(
         Guid id,
@@ -287,7 +287,7 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
         return Ok(await ToSignedResponse(calendar, cancellationToken));
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,CalendarAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> DeleteDraft(Guid id, CancellationToken cancellationToken)
     {
@@ -304,7 +304,7 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
         return NoContent();
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,CalendarAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]
     [HttpPost]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(6 * 1024 * 1024)]
@@ -345,7 +345,7 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
         return Created("/api/v1/calendar/manage", ToResponse(calendar, url));
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,CalendarAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]
     [HttpPost("{id:guid}/media")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(6 * 1024 * 1024)]

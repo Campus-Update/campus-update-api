@@ -44,7 +44,11 @@ public sealed record AdminSchoolDetailResponse(
     int StaffCount,
     int AdminCount,
     int LiveContentCount,
-    IReadOnlyCollection<FacultyResponse> Faculties);
+    IReadOnlyCollection<FacultyResponse> Faculties)
+{
+    public IReadOnlyCollection<CollegeResponse> Colleges { get; init; } = [];
+    public IReadOnlyCollection<DepartmentResponse> Departments { get; init; } = [];
+}
 
 public sealed record InstitutionStatsResponse(
     int TotalInstitutions,
@@ -55,8 +59,8 @@ public sealed record InstitutionStatsResponse(
 public sealed record DepartmentRegistrationStatsResponse(
     Guid InstitutionId,
     string InstitutionName,
-    Guid FacultyId,
-    string FacultyName,
+    Guid? FacultyId,
+    string? FacultyName,
     Guid DepartmentId,
     string DepartmentName,
     int StudentRegistrations,
@@ -72,8 +76,8 @@ public sealed record DepartmentAdminResponse(
     Guid Id,
     string Name,
     string Code,
-    Guid FacultyId,
-    string FacultyName,
+    Guid? FacultyId,
+    string? FacultyName,
     Guid InstitutionId,
     string InstitutionName,
     IReadOnlyCollection<ProgrammeResponse> Programmes);
@@ -110,7 +114,22 @@ public sealed record CreateInstitutionAdministratorRequest(
     [Required, MaxLength(100)] string FirstName,
     [Required, MaxLength(100)] string LastName,
     Guid InstitutionId,
-    UserRole Role);
+    UserRole Role,
+    Guid? FacultyId = null,
+    Guid? DepartmentId = null,
+    AdminPermissionsRequest? Permissions = null,
+    Guid? ProgrammeId = null,
+    Guid? AcademicLevelId = null);
+
+public sealed record AdminPermissionsRequest(
+    bool CanCreate = true,
+    bool CanEdit = true,
+    bool CanPublish = false,
+    bool CanApprove = false,
+    bool CanManage = false,
+    bool CanPublishInstitutionWide = false,
+    bool CanPublishUrgent = false,
+    bool CanBroadcastEmergency = false);
 
 public sealed record InstitutionAdministratorResponse(
     Guid Id,
@@ -119,9 +138,21 @@ public sealed record InstitutionAdministratorResponse(
     string LastName,
     UserRole Role,
     Guid InstitutionId,
-    bool IsActive);
+    bool IsActive,
+    Guid? FacultyId,
+    Guid? DepartmentId,
+    AdminPermissionsRequest Permissions,
+    Guid? ProgrammeId = null,
+    Guid? AcademicLevelId = null);
 
-public sealed record UpdateInstitutionAdministratorRequest(UserRole Role, bool IsActive);
+public sealed record UpdateInstitutionAdministratorRequest(
+    UserRole Role,
+    bool IsActive,
+    Guid? FacultyId = null,
+    Guid? DepartmentId = null,
+    AdminPermissionsRequest? Permissions = null,
+    Guid? ProgrammeId = null,
+    Guid? AcademicLevelId = null);
 
 public sealed record UpdateAdminUserRequest(UserRole Role, bool IsActive);
 public sealed record ReplaceAdminUserRequest(

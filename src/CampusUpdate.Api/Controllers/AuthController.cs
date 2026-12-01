@@ -338,7 +338,7 @@ public sealed class AuthController(
     }
 
     [Authorize(Roles = nameof(UserRole.LeadSchoolAdmin) + "," +
-                        nameof(UserRole.NewsAdmin) + "," + nameof(UserRole.CalendarAdmin) + "," +
+                        nameof(UserRole.FacultyAdmin) + "," + nameof(UserRole.DepartmentAdmin) + "," + nameof(UserRole.CourseRep) + "," +
                         nameof(UserRole.SuperAdmin))]
     [HttpGet("notification-preferences")]
     [HttpGet("notification-preference")]
@@ -351,7 +351,7 @@ public sealed class AuthController(
     }
 
     [Authorize(Roles = nameof(UserRole.LeadSchoolAdmin) + "," +
-                        nameof(UserRole.NewsAdmin) + "," + nameof(UserRole.CalendarAdmin) + "," +
+                        nameof(UserRole.FacultyAdmin) + "," + nameof(UserRole.DepartmentAdmin) + "," + nameof(UserRole.CourseRep) + "," +
                         nameof(UserRole.SuperAdmin))]
     [HttpPut("notification-preferences")]
     [HttpPut("notification-preference")]
@@ -444,16 +444,18 @@ public sealed class AuthController(
         if (!await db.Institutions.AnyAsync(x => x.Id == institutionId && x.IsActive, cancellationToken))
             return false;
         if (facultyId is not null && !await db.Faculties.AnyAsync(
-                x => x.Id == facultyId && x.InstitutionId == institutionId, cancellationToken))
+                x => x.Id == facultyId && x.InstitutionId == institutionId && x.IsActive, cancellationToken))
             return false;
-        if (departmentId is not null && (facultyId is null || !await db.Departments.AnyAsync(
-                x => x.Id == departmentId && x.FacultyId == facultyId, cancellationToken)))
+        if (departmentId is not null && !await db.Departments.AnyAsync(
+                x => x.Id == departmentId && x.InstitutionId == institutionId &&
+                     x.FacultyId == facultyId && x.IsActive &&
+                     (x.Faculty == null || x.Faculty.IsActive), cancellationToken))
             return false;
         if (programmeId is not null && (departmentId is null || !await db.Programmes.AnyAsync(
-                x => x.Id == programmeId && x.DepartmentId == departmentId, cancellationToken)))
+                x => x.Id == programmeId && x.DepartmentId == departmentId && x.IsActive, cancellationToken)))
             return false;
         if (academicLevelId is not null && (programmeId is null || !await db.AcademicLevels.AnyAsync(
-                x => x.Id == academicLevelId && x.ProgrammeId == programmeId, cancellationToken)))
+                x => x.Id == academicLevelId && x.ProgrammeId == programmeId && x.IsActive, cancellationToken)))
             return false;
         return true;
     }

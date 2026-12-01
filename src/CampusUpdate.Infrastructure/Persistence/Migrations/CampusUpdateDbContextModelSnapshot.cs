@@ -514,6 +514,9 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -536,40 +539,7 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.ToTable("AcademicLevels");
                 });
 
-            modelBuilder.Entity("CampusUpdate.Domain.Schools.Department", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Code")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("FacultyId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("FacultyId", "Code")
-                        .IsUnique();
-
-                    b.ToTable("Departments");
-                });
-
-            modelBuilder.Entity("CampusUpdate.Domain.Schools.Faculty", b =>
+            modelBuilder.Entity("CampusUpdate.Domain.Schools.College", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -586,6 +556,9 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("InstitutionId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -595,6 +568,88 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("InstitutionId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("Colleges");
+                });
+
+            modelBuilder.Entity("CampusUpdate.Domain.Schools.Department", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("FacultyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("InstitutionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FacultyId");
+
+                    b.HasIndex("InstitutionId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("Departments");
+                });
+
+            modelBuilder.Entity("CampusUpdate.Domain.Schools.Faculty", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid?>("CollegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("InstitutionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CollegeId");
 
                     b.HasIndex("InstitutionId", "Code")
                         .IsUnique();
@@ -712,6 +767,9 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("DepartmentId")
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -1067,24 +1125,49 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.Navigation("Programme");
                 });
 
+            modelBuilder.Entity("CampusUpdate.Domain.Schools.College", b =>
+                {
+                    b.HasOne("CampusUpdate.Domain.Schools.Institution", "Institution")
+                        .WithMany("Colleges")
+                        .HasForeignKey("InstitutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Institution");
+                });
+
             modelBuilder.Entity("CampusUpdate.Domain.Schools.Department", b =>
                 {
                     b.HasOne("CampusUpdate.Domain.Schools.Faculty", "Faculty")
                         .WithMany("Departments")
                         .HasForeignKey("FacultyId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("CampusUpdate.Domain.Schools.Institution", "Institution")
+                        .WithMany("Departments")
+                        .HasForeignKey("InstitutionId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Faculty");
+
+                    b.Navigation("Institution");
                 });
 
             modelBuilder.Entity("CampusUpdate.Domain.Schools.Faculty", b =>
                 {
+                    b.HasOne("CampusUpdate.Domain.Schools.College", "College")
+                        .WithMany("Faculties")
+                        .HasForeignKey("CollegeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("CampusUpdate.Domain.Schools.Institution", "Institution")
                         .WithMany("Faculties")
                         .HasForeignKey("InstitutionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("College");
 
                     b.Navigation("Institution");
                 });
@@ -1128,7 +1211,47 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ProgrammeId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.OwnsOne("CampusUpdate.Domain.Users.AdminPermissions", "AdminPermissions", b1 =>
+                        {
+                            b1.Property<Guid>("AppUserId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<bool>("CanApprove")
+                                .HasColumnType("boolean");
+
+                            b1.Property<bool>("CanBroadcastEmergency")
+                                .HasColumnType("boolean");
+
+                            b1.Property<bool>("CanCreate")
+                                .HasColumnType("boolean");
+
+                            b1.Property<bool>("CanEdit")
+                                .HasColumnType("boolean");
+
+                            b1.Property<bool>("CanManage")
+                                .HasColumnType("boolean");
+
+                            b1.Property<bool>("CanPublish")
+                                .HasColumnType("boolean");
+
+                            b1.Property<bool>("CanPublishInstitutionWide")
+                                .HasColumnType("boolean");
+
+                            b1.Property<bool>("CanPublishUrgent")
+                                .HasColumnType("boolean");
+
+                            b1.HasKey("AppUserId");
+
+                            b1.ToTable("Users");
+
+                            b1.WithOwner()
+                                .HasForeignKey("AppUserId");
+                        });
+
                     b.Navigation("AcademicLevel");
+
+                    b.Navigation("AdminPermissions")
+                        .IsRequired();
 
                     b.Navigation("Department");
 
@@ -1157,6 +1280,11 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.Navigation("Audiences");
                 });
 
+            modelBuilder.Entity("CampusUpdate.Domain.Schools.College", b =>
+                {
+                    b.Navigation("Faculties");
+                });
+
             modelBuilder.Entity("CampusUpdate.Domain.Schools.Department", b =>
                 {
                     b.Navigation("Programmes");
@@ -1170,6 +1298,10 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("CampusUpdate.Domain.Schools.Institution", b =>
                 {
                     b.Navigation("AcademicCalendars");
+
+                    b.Navigation("Colleges");
+
+                    b.Navigation("Departments");
 
                     b.Navigation("Faculties");
                 });

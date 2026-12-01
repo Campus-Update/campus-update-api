@@ -11,7 +11,19 @@ public sealed class Institution : Entity
     public string? LogoUrl { get; set; }
     public bool IsActive { get; set; } = true;
     public ICollection<Faculty> Faculties { get; set; } = [];
+    public ICollection<College> Colleges { get; set; } = [];
+    public ICollection<Department> Departments { get; set; } = [];
     public ICollection<AcademicCalendar> AcademicCalendars { get; set; } = [];
+}
+
+public sealed class College : Entity
+{
+    public required string Name { get; set; }
+    public required string Code { get; set; }
+    public bool IsActive { get; set; } = true;
+    public Guid InstitutionId { get; set; }
+    public Institution Institution { get; set; } = null!;
+    public ICollection<Faculty> Faculties { get; set; } = [];
 }
 
 public sealed class AcademicCalendar : Entity
@@ -38,6 +50,9 @@ public sealed class Faculty : Entity
 {
     public required string Name { get; set; }
     public required string Code { get; set; }
+    public bool IsActive { get; set; } = true;
+    public Guid? CollegeId { get; set; }
+    public College? College { get; set; }
     public Guid InstitutionId { get; set; }
     public Institution Institution { get; set; } = null!;
     public ICollection<Department> Departments { get; set; } = [];
@@ -47,8 +62,11 @@ public sealed class Department : Entity
 {
     public required string Name { get; set; }
     public required string Code { get; set; }
-    public Guid FacultyId { get; set; }
-    public Faculty Faculty { get; set; } = null!;
+    public bool IsActive { get; set; } = true;
+    public Guid InstitutionId { get; set; }
+    public Institution Institution { get; set; } = null!;
+    public Guid? FacultyId { get; set; }
+    public Faculty? Faculty { get; set; }
     public ICollection<Programme> Programmes { get; set; } = [];
 }
 
@@ -56,6 +74,7 @@ public sealed class Programme : Entity
 {
     public required string Name { get; set; }
     public required string Code { get; set; }
+    public bool IsActive { get; set; } = true;
     public Guid DepartmentId { get; set; }
     public Department Department { get; set; } = null!;
     public ICollection<AcademicLevel> Levels { get; set; } = [];
@@ -65,6 +84,7 @@ public sealed class AcademicLevel : Entity
 {
     public required string Name { get; set; }
     public int SortOrder { get; set; }
+    public bool IsActive { get; set; } = true;
     public Guid ProgrammeId { get; set; }
     public Programme Programme { get; set; } = null!;
 }

@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CampusUpdate.Api.Controllers;
 
 [ApiController]
-[Authorize(Roles = "LeadSchoolAdmin,NewsAdmin,CalendarAdmin,SuperAdmin")]
+[Authorize(Roles = "LeadSchoolAdmin,FacultyAdmin,DepartmentAdmin,CourseRep,SuperAdmin")]
 [Route("api/v1/institutions")]
 public sealed class InstitutionsController(CampusUpdateDbContext db) : ControllerBase
 {
@@ -33,7 +33,7 @@ public sealed class InstitutionsController(CampusUpdateDbContext db) : Controlle
 
         var institutions = await query.OrderBy(institution => institution.Name)
             .ToListAsync(cancellationToken);
-        return Ok(institutions.Select(ToResponse).ToArray());
+        return Ok(institutions.Select(SchoolStructureResponses.Admin).ToArray());
     }
 
     [HttpGet("{id:guid}")]
@@ -47,14 +47,10 @@ public sealed class InstitutionsController(CampusUpdateDbContext db) : Controlle
         if (institution is null ||
             (user.Role != UserRole.SuperAdmin && institution.Id != user.InstitutionId))
             return NotFound();
-        return Ok(ToResponse(institution));
+        return Ok(SchoolStructureResponses.Admin(institution));
     }
 
-    private IQueryable<Institution> InstitutionGraph() => db.Institutions.AsNoTracking()
-        .Include(institution => institution.Faculties)
-            .ThenInclude(faculty => faculty.Departments)
-                .ThenInclude(department => department.Programmes)
-                    .ThenInclude(programme => programme.Levels);
+    private IQueryable<Institution> InstitutionGraph() => db.Institutions.AsNoTracking().WithStructure();
 
     private async Task<AppUser?> CurrentUser(CancellationToken cancellationToken) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
@@ -62,28 +58,4 @@ public sealed class InstitutionsController(CampusUpdateDbContext db) : Controlle
                 .SingleOrDefaultAsync(x => x.Id == id && x.IsActive, cancellationToken)
             : null;
 
-    private static InstitutionAdminResponse ToResponse(Institution institution) => new(
-        institution.Id,
-        institution.Name,
-        institution.Slug,
-        institution.Acronym,
-        institution.LogoUrl,
-        institution.IsActive,
-        institution.Faculties.OrderBy(faculty => faculty.Name).Select(faculty => new FacultyResponse(
-            faculty.Id,
-            faculty.Name,
-            faculty.Code,
-            faculty.Departments.OrderBy(department => department.Name).Select(department => new DepartmentResponse(
-                department.Id,
-                department.Name,
-                department.Code,
-                department.Programmes.OrderBy(programme => programme.Name).Select(programme => new ProgrammeResponse(
-                    programme.Id,
-                    programme.Name,
-                    programme.Code,
-                    programme.Levels.OrderBy(level => level.SortOrder)
-                        .Select(level => new AcademicLevelResponse(level.Id, level.Name, level.SortOrder)).ToArray()
-                )).ToArray()
-            )).ToArray()
-        )).ToArray());
 }

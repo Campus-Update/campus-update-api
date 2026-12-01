@@ -20,7 +20,7 @@ public sealed class MediaController(CampusUpdateDbContext db, IMediaStorage stor
     private const long MaxImageBytes = 5 * 1024 * 1024;
     private const long MaxPdfBytes = 10 * 1024 * 1024;
 
-    [Authorize(Roles = "LeadSchoolAdmin,NewsAdmin,CalendarAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,FacultyAdmin,DepartmentAdmin,CourseRep,SuperAdmin")]
     [HttpPost("content/{contentId:guid}")]
     [RequestSizeLimit(MaxPdfBytes)]
     public async Task<ActionResult<MediaUploadResponse>> Upload(Guid contentId, IFormFile file, CancellationToken cancellationToken)
@@ -36,6 +36,10 @@ public sealed class MediaController(CampusUpdateDbContext db, IMediaStorage stor
         if (content is null) return NotFound();
         if (!user.Role.CanManageContent(content.Type)) return Forbid();
         if (user.Role != UserRole.SuperAdmin && content.Audiences.Any(x => x.InstitutionId != user.InstitutionId)) return Forbid();
+        if (user.Role is UserRole.FacultyAdmin or UserRole.DepartmentAdmin or UserRole.CourseRep)
+        {
+            if (!user.AdminPermissions.CanEdit || content.Audiences.Any(a => !CanAccess(user, a))) return Forbid();
+        }
         var safeName = Path.GetFileName(file.FileName).Replace(" ", "-", StringComparison.Ordinal);
         var key = $"content/{contentId:N}/{Guid.NewGuid():N}-{safeName}";
         await using var stream = file.OpenReadStream();
@@ -60,7 +64,7 @@ public sealed class MediaController(CampusUpdateDbContext db, IMediaStorage stor
         if (attachment is null) return NotFound();
         var visible = user.Role == UserRole.SuperAdmin ||
             (user.Role.IsInstitutionAdministrator() && user.Role.CanManageContent(attachment.ContentItem.Type) &&
-             attachment.ContentItem.Audiences.Any(a => a.InstitutionId == user.InstitutionId)) ||
+             attachment.ContentItem.Audiences.Any(a => CanAccess(user, a))) ||
             (attachment.ContentItem.Status == ContentStatus.Published && attachment.ContentItem.Audiences.Any(a =>
                 a.InstitutionId == user.InstitutionId &&
                 (a.TargetAudience == TargetAudience.All || (a.TargetAudience == TargetAudience.Students && user.Role == UserRole.Student) || (a.TargetAudience == TargetAudience.Staff && user.Role == UserRole.Staff)) &&
@@ -74,4 +78,14 @@ public sealed class MediaController(CampusUpdateDbContext db, IMediaStorage stor
         var url = await storage.CreateDownloadUrlAsync(attachment.Url, TimeSpan.FromMinutes(15), cancellationToken);
         return Ok(new MediaUploadResponse(attachment.Id, attachment.FileName, attachment.ContentType, attachment.SizeBytes, url));
     }
+
+    private static bool CanAccess(AppUser user, ContentAudience audience) =>
+        audience.InstitutionId == user.InstitutionId &&
+        (user.Role == UserRole.LeadSchoolAdmin ||
+         (user.Role != UserRole.CourseRep && user.AdminPermissions.CanPublishInstitutionWide) ||
+         (user.Role == UserRole.FacultyAdmin && audience.FacultyId == user.FacultyId) ||
+         (user.Role == UserRole.DepartmentAdmin &&
+          audience.FacultyId == user.FacultyId && audience.DepartmentId == user.DepartmentId) ||
+         (user.Role == UserRole.CourseRep && audience.DepartmentId == user.DepartmentId &&
+          audience.ProgrammeId == user.ProgrammeId && audience.AcademicLevelId == user.AcademicLevelId));
 }

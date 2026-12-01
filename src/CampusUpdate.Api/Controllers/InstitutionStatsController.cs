@@ -10,7 +10,7 @@ namespace CampusUpdate.Api.Controllers;
 
 [ApiController]
 [Authorize(Roles = nameof(UserRole.LeadSchoolAdmin) + "," +
-                    nameof(UserRole.NewsAdmin) + "," + nameof(UserRole.CalendarAdmin) + "," +
+                    nameof(UserRole.FacultyAdmin) + "," + nameof(UserRole.DepartmentAdmin) + "," + nameof(UserRole.CourseRep) + "," +
                     nameof(UserRole.SuperAdmin))]
 [Route("api/v1/institution")]
 public sealed class InstitutionStatsController(CampusUpdateDbContext db) : ControllerBase
@@ -57,14 +57,14 @@ public sealed class InstitutionStatsController(CampusUpdateDbContext db) : Contr
         if (scope.Error is not null) return scope.Error;
 
         var result = await db.Departments.AsNoTracking()
-            .Where(department => department.Faculty.InstitutionId == scope.InstitutionId)
-            .OrderBy(department => department.Faculty.Name)
+            .Where(department => department.InstitutionId == scope.InstitutionId)
+            .OrderBy(department => department.Faculty != null ? department.Faculty.Name : "")
             .ThenBy(department => department.Name)
             .Select(department => new DepartmentRegistrationStatsResponse(
-                department.Faculty.InstitutionId,
-                department.Faculty.Institution.Name,
+                department.InstitutionId,
+                department.Institution.Name,
                 department.FacultyId,
-                department.Faculty.Name,
+                department.Faculty != null ? department.Faculty.Name : null,
                 department.Id,
                 department.Name,
                 db.Users.Count(user => user.DepartmentId == department.Id && user.Role == UserRole.Student),
