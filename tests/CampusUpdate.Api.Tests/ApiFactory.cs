@@ -21,6 +21,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     public Guid SchoolId { get; } = Guid.NewGuid();
     public Guid OtherSchoolId { get; } = Guid.NewGuid();
     public Guid ForeignFacultyId { get; } = Guid.NewGuid();
+    public Guid OwnFacultyId { get; } = Guid.NewGuid();
     public Guid DraftId { get; } = Guid.NewGuid();
     public Guid PendingApprovalId { get; } = Guid.NewGuid();
     public Guid PendingEventId { get; } = Guid.NewGuid();
@@ -59,7 +60,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         var school = new Institution { Id = SchoolId, Name = "School A", Slug = "school-a" };
         var other = new Institution { Id = OtherSchoolId, Name = "School B", Slug = "school-b" };
         var faculty = new Faculty { Id = ForeignFacultyId, Name = "Foreign faculty", Code = "FOREIGN", Institution = other };
-        var ownFaculty = new Faculty { Name = "Computing", Code = "COMP", Institution = school };
+        var ownFaculty = new Faculty { Id = OwnFacultyId, Name = "Computing", Code = "COMP", Institution = school };
         var author = new AppUser
         {
             Email = "author@example.test",
@@ -150,7 +151,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         db.SaveChanges();
     }
 
-    public (Guid UserId, string Token) AddUser(UserRole role, Guid? schoolId = null)
+    public (Guid UserId, string Token) AddUser(UserRole role, Guid? schoolId = null, bool canPublishInstitutionWide = false)
     {
         using var scope = Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
@@ -162,6 +163,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             LastName = role.ToString(),
             Role = role,
             InstitutionId = schoolId ?? SchoolId,
+            AdminPermissions = new AdminPermissions { CanPublishInstitutionWide = canPublishInstitutionWide },
             FeedPreference = new FeedPreference()
         };
         db.Users.Add(user);

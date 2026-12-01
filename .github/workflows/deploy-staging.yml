@@ -1,0 +1,49 @@
+name: Deploy staging to Google Cloud Run
+
+on:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-run-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and deploy staging
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out develop
+        uses: actions/checkout@v5
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          project_id: campus-update-514514
+          workload_identity_provider: projects/182508374043/locations/global/workloadIdentityPools/github-staging-pool/providers/github-actions
+          service_account: github-staging-deployer@campus-update-514514.iam.gserviceaccount.com
+
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: campus-update-514514
+
+      - name: Build remotely and deploy staging
+        run: >-
+          gcloud run deploy campus-update-api-staging
+          --source .
+          --region us-east1
+          --project campus-update-514514
+          --service-account campus-update-staging-run@campus-update-514514.iam.gserviceaccount.com
+          --cpu 1
+          --memory 512Mi
+          --concurrency 20
+          --timeout 300
+          --port 8080
+          --quiet
