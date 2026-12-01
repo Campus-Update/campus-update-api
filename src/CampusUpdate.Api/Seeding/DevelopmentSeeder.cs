@@ -37,6 +37,7 @@ public static class DevelopmentSeeder
             State = "Demo",
             Faculties = [faculty]
         };
+        department.Institution = institution;
         db.Institutions.Add(institution);
         var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<AppUser>>();
         AppUser CreateUser(string email, UserRole role)
