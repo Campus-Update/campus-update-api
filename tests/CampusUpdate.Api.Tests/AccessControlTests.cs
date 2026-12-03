@@ -346,12 +346,31 @@ public sealed class AccessControlTests : IDisposable
     [Theory]
     [InlineData(UserRole.Student)]
     [InlineData(UserRole.Staff)]
-    [InlineData(UserRole.LeadSchoolAdmin)]
-    public async Task NonSuperAdminsCannotListPendingContent(UserRole role)
+    public async Task NonAdministratorsCannotListPendingContent(UserRole role)
     {
         Login(role);
         Assert.Equal(HttpStatusCode.Forbidden,
             (await _client.GetAsync("/api/v1/admin/content/pending")).StatusCode);
+    }
+
+    [Fact]
+    public async Task LeadAdminMonitoringIsInstitutionScopedAndIncludesStatusFilters()
+    {
+        Login(UserRole.LeadSchoolAdmin);
+        var response = await _client.GetAsync("/api/v1/admin/content");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var page = await response.Content.ReadFromJsonAsync<AdminModerationContentPageResponse>(JsonOptions);
+        Assert.NotNull(page);
+        Assert.True(page.TotalCount > 0);
+        Assert.All(page.Items, item => Assert.All(item.Audiences, audience => Assert.Equal(_factory.SchoolId, audience.InstitutionId)));
+
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await _client.GetAsync($"/api/v1/admin/content?institutionId={_factory.OtherSchoolId}")).StatusCode);
+        var pending = await _client.GetFromJsonAsync<AdminModerationContentPageResponse>(
+            "/api/v1/admin/content/pending", JsonOptions);
+        Assert.NotNull(pending);
+        Assert.All(pending.Items, item => Assert.Equal(ContentStatus.PendingApproval, item.Status));
+        Assert.DoesNotContain(pending.Items, item => item.Id == _factory.ForeignPendingApprovalId);
     }
 
     [Fact]
@@ -1008,7 +1027,7 @@ public sealed class AccessControlTests : IDisposable
         var content = await created.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
         Assert.NotNull(content);
         Assert.Equal(HttpStatusCode.OK, (await _client.PatchAsJsonAsync($"/api/v1/content/{content.Id}/status",
-            new ChangeContentStatusRequest(ContentStatus.PendingApproval))).StatusCode);
+            new ChangeContentStatusRequest(ContentStatus.Published))).StatusCode);
 
         Login(UserRole.SuperAdmin);
         var audit = await _client.GetFromJsonAsync<AdminAuditLogPageResponse>(
@@ -1026,7 +1045,7 @@ public sealed class AccessControlTests : IDisposable
     }
 
     [Fact]
-    public async Task DepartmentAdminWithInstitutionWidePermissionCanCreateEventAndSubmitForApproval()
+    public async Task DepartmentAdminWithInstitutionWidePermissionCanCreateAndPublishEventDirectly()
     {
         Login(UserRole.DepartmentAdmin, canPublishInstitutionWide: true);
         var startsAt = DateTimeOffset.UtcNow.AddDays(3);
@@ -1057,9 +1076,6 @@ public sealed class AccessControlTests : IDisposable
             Assert.Equal(TargetAudience.Students, Assert.Single(saved.Audiences).TargetAudience);
         }
 
-        Assert.Equal(HttpStatusCode.OK, (await _client.PatchAsJsonAsync($"/api/v1/content/{created.Id}/status",
-            new ChangeContentStatusRequest(ContentStatus.PendingApproval))).StatusCode);
-        Login(UserRole.SuperAdmin);
         Assert.Equal(HttpStatusCode.OK, (await _client.PatchAsJsonAsync($"/api/v1/content/{created.Id}/status",
             new ChangeContentStatusRequest(ContentStatus.Published))).StatusCode);
 

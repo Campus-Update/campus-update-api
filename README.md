@@ -19,7 +19,7 @@ The initial migration provides:
 - users, roles, academic assignments, and feed preferences
 - news, announcements, events, and advertisements through a shared content model
 - audience targeting at every academic hierarchy level
-- urgency, source attribution, publishing approval states, and attachments
+- urgency, source attribution, direct admin publishing, and attachments
 
 ## Run locally
 

@@ -101,7 +101,7 @@ public sealed class AdministratorWorkflowTests : IDisposable
     }
 
     [Fact]
-    public async Task DepartmentAdminSubmitsContentForLeadApprovalAndCannotPublishIt()
+    public async Task DepartmentAdminPublishesWithinScopeAndLeadCanMonitorInstitutionContent()
     {
         Login(UserRole.DepartmentAdmin, canPublishInstitutionWide: true);
         var request = new CreateContentRequest(
@@ -119,21 +119,23 @@ public sealed class AdministratorWorkflowTests : IDisposable
         var submit = await _client.PatchAsJsonAsync(
             $"/api/v1/content/{content.Id}/status",
             new ChangeContentStatusRequest(ContentStatus.PendingApproval));
-        Assert.Equal(HttpStatusCode.OK, submit.StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest,
-            (await _client.PatchAsJsonAsync(
-                $"/api/v1/content/{content.Id}/status",
+        Assert.Equal(HttpStatusCode.BadRequest, submit.StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await _client.PatchAsJsonAsync($"/api/v1/content/{content.Id}/status",
                 new ChangeContentStatusRequest(ContentStatus.Published))).StatusCode);
 
         Login(UserRole.LeadSchoolAdmin);
-        var queue = await _client.GetFromJsonAsync<ContentResponse[]>(
-            "/api/v1/content/pending-approval?institutionId=" + _factory.SchoolId, JsonOptions);
-        Assert.Contains(queue!, item => item.Id == content.Id);
+        var monitored = await _client.GetFromJsonAsync<AdminModerationContentPageResponse>(
+            "/api/v1/admin/content?status=Published", JsonOptions);
+        Assert.Contains(monitored!.Items, item => item.Id == content.Id);
 
-        var approve = await _client.PatchAsJsonAsync(
-            $"/api/v1/content/{content.Id}/status",
-            new ChangeContentStatusRequest(ContentStatus.Published));
-        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+        Login(UserRole.LeadSchoolAdmin);
+        var leadDraftResponse = await _client.PostAsJsonAsync("/api/v1/content/json", request with { Title = "Lead authored draft" });
+        var leadDraft = await leadDraftResponse.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
+        Assert.NotNull(leadDraft);
+        Login(UserRole.DepartmentAdmin, canPublishInstitutionWide: true);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _client.PatchAsJsonAsync($"/api/v1/content/{leadDraft.Id}/status",
+            new ChangeContentStatusRequest(ContentStatus.Published))).StatusCode);
     }
 
     [Fact]
@@ -160,12 +162,12 @@ public sealed class AdministratorWorkflowTests : IDisposable
         var fetched = await _client.GetFromJsonAsync<ContentResponse>($"/api/v1/content/{draft.Id}", JsonOptions);
         Assert.Equal(_factory.SchoolId, Assert.Single(fetched!.Audiences).InstitutionId);
 
-        var ownPendingCreate = await _client.PostAsJsonAsync("/api/v1/content/json", request with { Title = "Pending own update" });
+        var ownPendingCreate = await _client.PostAsJsonAsync("/api/v1/content/json", request with { Title = "Second update" });
         var ownPending = await ownPendingCreate.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
         Assert.NotNull(ownPending);
-        Assert.Equal(HttpStatusCode.OK, (await _client.PatchAsJsonAsync($"/api/v1/content/{ownPending.Id}/status",
+        Assert.Equal(HttpStatusCode.BadRequest, (await _client.PatchAsJsonAsync($"/api/v1/content/{ownPending.Id}/status",
             new ChangeContentStatusRequest(ContentStatus.PendingApproval))).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await _client.PatchAsJsonAsync($"/api/v1/content/{ownPending.Id}/status",
+        Assert.Equal(HttpStatusCode.OK, (await _client.PatchAsJsonAsync($"/api/v1/content/{ownPending.Id}/status",
             new ChangeContentStatusRequest(ContentStatus.Published))).StatusCode);
     }
 
