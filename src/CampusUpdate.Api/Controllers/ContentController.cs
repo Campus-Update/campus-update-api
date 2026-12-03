@@ -221,10 +221,8 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         if (user.Role != UserRole.SuperAdmin && item.Audiences.Any(a => a.InstitutionId != user.InstitutionId)) return Forbid();
         var allowed = request.Status switch
         {
-            ContentStatus.PendingApproval => item.Status == ContentStatus.Draft,
-            ContentStatus.Published => (CanApprove(user) && item.Status == ContentStatus.PendingApproval) ||
-                (CanPublish(user) && item.Status == ContentStatus.Draft),
-            ContentStatus.Rejected => CanApprove(user) && item.Status == ContentStatus.PendingApproval,
+            ContentStatus.Published => CanPublish(user) &&
+                item.Status is ContentStatus.Draft or ContentStatus.PendingApproval,
             ContentStatus.Archived => CanManage(user) && item.Status == ContentStatus.Published,
             _ => false
         };
@@ -232,13 +230,12 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
             return BadRequest(new ProblemDetails
             {
                 Title = "Invalid content status transition.",
-                Detail = $"Cannot change {item.Status} to {request.Status}. Submit a Draft as PendingApproval before publishing or rejecting it."
+                Detail = $"Cannot change {item.Status} to {request.Status}. Admins can publish Draft content directly."
             });
-        if (request.Status == ContentStatus.Published && item.Urgency == UrgencyLevel.Urgent && !CanPublishUrgent(user))
+        if (request.Status == ContentStatus.Published && user.Role.IsInstitutionAdministrator() &&
+            user.Role != UserRole.LeadSchoolAdmin && item.AuthorId != user.Id)
             return Forbid();
-        if (request.Status == ContentStatus.PendingApproval && !CanCreate(user)) return Forbid();
-        if (user.Role == UserRole.LeadSchoolAdmin && item.AuthorId == user.Id &&
-            item.Status == ContentStatus.PendingApproval && request.Status is ContentStatus.Published or ContentStatus.Rejected)
+        if (request.Status == ContentStatus.Published && item.Urgency == UrgencyLevel.Urgent && !CanPublishUrgent(user))
             return Forbid();
         var previousStatus = item.Status;
         item.Status = request.Status; item.PublishedAt = request.Status == ContentStatus.Published ? DateTimeOffset.UtcNow : item.PublishedAt;
@@ -504,8 +501,7 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
     private static bool IsLead(AppUser user) => user.Role is UserRole.LeadSchoolAdmin or UserRole.SuperAdmin;
     private static bool CanCreate(AppUser user) => IsLead(user) || user.AdminPermissions.CanCreate;
     private static bool CanEdit(AppUser user) => IsLead(user) || user.AdminPermissions.CanEdit;
-    private static bool CanPublish(AppUser user) => IsLead(user) || user.AdminPermissions.CanPublish;
-    private static bool CanApprove(AppUser user) => IsLead(user) || user.AdminPermissions.CanApprove;
+    private static bool CanPublish(AppUser user) => IsLead(user) || user.Role.IsInstitutionAdministrator();
     private static bool CanManage(AppUser user) => IsLead(user) || user.AdminPermissions.CanManage;
     private static bool CanPublishUrgent(AppUser user) => IsLead(user) || user.AdminPermissions.CanPublishUrgent;
     private static bool CanTarget(AppUser user, ContentAudience audience) =>
