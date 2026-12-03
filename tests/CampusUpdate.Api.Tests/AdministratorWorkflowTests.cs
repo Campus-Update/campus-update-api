@@ -137,7 +137,7 @@ public sealed class AdministratorWorkflowTests : IDisposable
     }
 
     [Fact]
-    public async Task LeadCanSubmitOwnNewsForSuperAdminApprovalAndAudiencesAreReturned()
+    public async Task LeadCanPublishOwnNewsDirectlyWithoutApproval()
     {
         Login(UserRole.LeadSchoolAdmin);
         var request = new CreateContentRequest(
@@ -150,27 +150,23 @@ public sealed class AdministratorWorkflowTests : IDisposable
         Assert.NotNull(draft);
         Assert.Equal(TargetAudience.Students, Assert.Single(draft.Audiences).TargetAudience);
 
-        var submit = await _client.PatchAsJsonAsync($"/api/v1/content/{draft.Id}/status",
-            new ChangeContentStatusRequest(ContentStatus.PendingApproval));
-        Assert.Equal(HttpStatusCode.OK, submit.StatusCode);
-        var pending = await submit.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
-        Assert.Equal(ContentStatus.PendingApproval, pending!.Status);
-        Assert.Equal(_factory.SchoolId, Assert.Single(pending.Audiences).InstitutionId);
-
-        var ownApproval = await _client.PatchAsJsonAsync($"/api/v1/content/{draft.Id}/status",
+        var ownPublish = await _client.PatchAsJsonAsync($"/api/v1/content/{draft.Id}/status",
             new ChangeContentStatusRequest(ContentStatus.Published));
-        Assert.Equal(HttpStatusCode.Forbidden, ownApproval.StatusCode);
-
-        Login(UserRole.SuperAdmin);
-        var approve = await _client.PatchAsJsonAsync($"/api/v1/content/{draft.Id}/status",
-            new ChangeContentStatusRequest(ContentStatus.Published));
-        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
-        var published = await approve.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, ownPublish.StatusCode);
+        var published = await ownPublish.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
         Assert.Equal(ContentStatus.Published, published!.Status);
-        Assert.Equal(TargetAudience.Students, Assert.Single(published.Audiences).TargetAudience);
+        Assert.Equal(_factory.SchoolId, Assert.Single(published.Audiences).InstitutionId);
 
         var fetched = await _client.GetFromJsonAsync<ContentResponse>($"/api/v1/content/{draft.Id}", JsonOptions);
         Assert.Equal(_factory.SchoolId, Assert.Single(fetched!.Audiences).InstitutionId);
+
+        var ownPendingCreate = await _client.PostAsJsonAsync("/api/v1/content/json", request with { Title = "Pending own update" });
+        var ownPending = await ownPendingCreate.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
+        Assert.NotNull(ownPending);
+        Assert.Equal(HttpStatusCode.OK, (await _client.PatchAsJsonAsync($"/api/v1/content/{ownPending.Id}/status",
+            new ChangeContentStatusRequest(ContentStatus.PendingApproval))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _client.PatchAsJsonAsync($"/api/v1/content/{ownPending.Id}/status",
+            new ChangeContentStatusRequest(ContentStatus.Published))).StatusCode);
     }
 
     [Fact]

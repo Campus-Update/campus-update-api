@@ -238,7 +238,7 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
             return Forbid();
         if (request.Status == ContentStatus.PendingApproval && !CanCreate(user)) return Forbid();
         if (user.Role == UserRole.LeadSchoolAdmin && item.AuthorId == user.Id &&
-            request.Status is ContentStatus.Published or ContentStatus.Rejected)
+            item.Status == ContentStatus.PendingApproval && request.Status is ContentStatus.Published or ContentStatus.Rejected)
             return Forbid();
         var previousStatus = item.Status;
         item.Status = request.Status; item.PublishedAt = request.Status == ContentStatus.Published ? DateTimeOffset.UtcNow : item.PublishedAt;

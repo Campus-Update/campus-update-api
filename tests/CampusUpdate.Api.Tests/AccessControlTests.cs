@@ -629,6 +629,10 @@ public sealed class AccessControlTests : IDisposable
         var admin = await adminResponse.Content.ReadFromJsonAsync<AdminUserResponse>(JsonOptions);
         Assert.Equal(UserRole.LeadSchoolAdmin, admin!.Role);
         Assert.Equal(school.Id, admin.InstitutionId);
+        Assert.Equal(1, _factory.EmailSender.LeadAdminSetupSendCount);
+        Assert.NotNull(_factory.EmailSender.LastLeadAdminSetupCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.PostAsJsonAsync("/api/v1/auth/reset-password",
+            new ResetPasswordRequest(admin.Email, _factory.EmailSender.LastLeadAdminSetupCode!, "new-password-123"))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await _client.PatchAsJsonAsync($"/api/v1/admin/users/{admin.Id}",
             new UpdateAdminUserRequest(UserRole.Staff, false))).StatusCode);
         using var scope = _factory.Services.CreateScope();
