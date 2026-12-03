@@ -1,6 +1,9 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using CampusUpdate.Api.Contracts;
+using CampusUpdate.Api.Auth;
 using CampusUpdate.Domain.Schools;
 using CampusUpdate.Domain.Users;
 using CampusUpdate.Domain.Content;
@@ -16,7 +19,12 @@ namespace CampusUpdate.Api.Controllers;
 [ApiController]
 [Authorize(Roles = nameof(UserRole.SuperAdmin))]
 [Route("api/v1/admin")]
-public sealed class AdminController(CampusUpdateDbContext db, IPasswordHasher<AppUser> hasher, IMediaStorage mediaStorage) : ControllerBase
+public sealed class AdminController(
+    CampusUpdateDbContext db,
+    IPasswordHasher<AppUser> hasher,
+    IMediaStorage mediaStorage,
+    IEmailSender emailSender,
+    ILogger<AdminController> logger) : ControllerBase
 {
     [HttpGet("platform-settings")]
     public async Task<ActionResult<AdminPlatformSettingsResponse>> GetPlatformSettings(CancellationToken cancellationToken)
@@ -384,9 +392,22 @@ public sealed class AdminController(CampusUpdateDbContext db, IPasswordHasher<Ap
             FeedPreference = new FeedPreference()
         };
         user.PasswordHash = hasher.HashPassword(user, request.Password);
+        var setupCode = RandomNumberGenerator.GetInt32(10_000_000, 100_000_000).ToString();
+        user.PasswordResetCodeHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(setupCode)));
+        user.PasswordResetExpiresAt = DateTimeOffset.UtcNow.AddMinutes(15);
+        user.PasswordResetRequestedAt = DateTimeOffset.UtcNow;
+        user.PasswordResetAttempts = 0;
         db.Users.Add(user);
         Audit("LeadSchoolAdminCreated", user.Id, user.InstitutionId, new { user.Role, user.IsActive });
         await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await emailSender.SendLeadAdminPasswordSetupAsync(user.Email, setupCode, cancellationToken);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            logger.LogWarning(ex, "Lead School Admin password setup email delivery failed for user {UserId}.", user.Id);
+        }
         return StatusCode(StatusCodes.Status201Created, ToResponse(user));
     }
 
