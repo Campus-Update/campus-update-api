@@ -110,7 +110,7 @@ public sealed record CreateInitialLeadSchoolAdminRequest(
 
 public sealed record CreateInstitutionAdministratorRequest(
     [Required, EmailAddress] string Email,
-    [Required, MinLength(12)] string Password,
+    [MinLength(12)] string? Password,
     [Required, MaxLength(100)] string FirstName,
     [Required, MaxLength(100)] string LastName,
     Guid InstitutionId,

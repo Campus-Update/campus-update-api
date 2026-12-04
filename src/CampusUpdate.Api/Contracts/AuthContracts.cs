@@ -31,7 +31,7 @@ public sealed record AuthSessionResponse(
     DateTimeOffset LastActiveAt,
     bool IsCurrent);
 public sealed record RefreshRequest(string RefreshToken);
-public sealed record AuthResponse(Guid UserId, string AccessToken, string RefreshToken, DateTimeOffset ExpiresAt);
+public sealed record AuthResponse(Guid UserId, string AccessToken, string RefreshToken, DateTimeOffset ExpiresAt, bool MustChangePassword = false);
 public sealed record UpdateProfileRequest(
     [Required, MaxLength(100)] string FirstName,
     [Required, MaxLength(100)] string LastName,
@@ -56,6 +56,14 @@ public sealed record NotificationPreferencesResponse(
     bool EmailNotificationsEnabled,
     bool PushNotificationsEnabled,
     NotificationSummaryCadence SummaryCadence);
+public sealed record UserAdminPermissionsResponse(
+    bool CanCreate,
+    bool CanEdit,
+    bool CanPublish,
+    bool CanManage,
+    bool CanPublishInstitutionWide,
+    bool CanPublishUrgent,
+    bool CanBroadcastEmergency);
 public sealed record UserProfileResponse(
     Guid Id,
     string Email,
@@ -74,4 +82,6 @@ public sealed record UserProfileResponse(
     bool AdvertisementsEnabled,
     bool PushNotificationsEnabled,
     bool AllCampusFeed,
-    string? ProfileImageUrl);
+    string? ProfileImageUrl,
+    UserAdminPermissionsResponse Permissions,
+    bool MustChangePassword);

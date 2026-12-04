@@ -845,6 +845,9 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.Property<string>("MatriculationOrStaffNumber")
                         .HasColumnType("text");
 
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("text");

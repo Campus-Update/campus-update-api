@@ -36,6 +36,7 @@ public sealed class AppUser : Entity
     public string? MatriculationOrStaffNumber { get; set; }
     public string? ProfileImageKey { get; set; }
     public bool IsActive { get; set; } = true;
+    public bool MustChangePassword { get; set; }
     public bool EmailVerified { get; set; }
     public string? EmailVerificationCodeHash { get; set; }
     public DateTimeOffset? EmailVerificationExpiresAt { get; set; }
