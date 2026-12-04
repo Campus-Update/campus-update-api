@@ -7,6 +7,10 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Extensions.Options;
+using CampusUpdate.Api.Auth;
 
 namespace CampusUpdate.Api.Controllers;
 
@@ -15,7 +19,9 @@ namespace CampusUpdate.Api.Controllers;
 [Route("api/v1/admin/administrators")]
 public sealed class InstitutionAdministratorsController(
     CampusUpdateDbContext db,
-    IPasswordHasher<AppUser> hasher) : ControllerBase
+    IPasswordHasher<AppUser> hasher,
+    IEmailSender emailSender,
+    ILogger<InstitutionAdministratorsController> logger) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<IReadOnlyCollection<InstitutionAdministratorResponse>>> List(
@@ -101,13 +107,29 @@ public sealed class InstitutionAdministratorsController(
             ProgrammeId = request.ProgrammeId,
             AcademicLevelId = request.AcademicLevelId,
             AdminPermissions = ToPermissions(request.Permissions),
+            MustChangePassword = true,
             FeedPreference = new FeedPreference()
         };
-        user.PasswordHash = hasher.HashPassword(user, request.Password);
+        var initialPassword = request.Password ?? Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        user.PasswordHash = hasher.HashPassword(user, initialPassword);
         db.Users.Add(user);
+        var setupCode = RandomNumberGenerator.GetInt32(10_000_000, 100_000_000).ToString();
+        user.PasswordResetCodeHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(setupCode)));
+        user.PasswordResetExpiresAt = DateTimeOffset.UtcNow.AddHours(24);
+        user.PasswordResetRequestedAt = DateTimeOffset.UtcNow;
+        user.PasswordResetAttempts = 0;
         Audit("InstitutionAdministratorCreated", user.Id, user.InstitutionId,
             new { user.Role, user.IsActive });
         await db.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            await emailSender.SendAdministratorInvitationAsync(user.Email, user.FirstName, user.Role, setupCode, cancellationToken);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            logger.LogWarning(ex, "Administrator invitation email delivery failed for user {UserId}.", user.Id);
+        }
 
         var response = ToResponse(user);
         return CreatedAtAction(nameof(Get), new { id = user.Id }, response);

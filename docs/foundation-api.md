@@ -1,6 +1,10 @@
 # Foundation API additions
 
-All HTTP routes use `/api/v1`. JWT role values include `Student`, `Staff`, `SuperAdmin`, `LeadSchoolAdmin`, `FacultyAdmin`, `DepartmentAdmin`, and `CourseRep`. Existing authentication and content contracts remain in place. Development Swagger is available at `/swagger`.
+All HTTP routes use `/api/v1`. `UserRole` keeps its stable numeric values: `Student=0`, `Staff=1`, `SuperAdmin=3`, `LeadSchoolAdmin=4`, `FacultyAdmin=7`, `DepartmentAdmin=8`, and `CourseRep=9`; 2, 5, and 6 are retired/reserved. JSON accepts the role names (preferred) and numeric values; responses serialize role names so existing mobile clients remain compatible. OpenAPI lists the string names and documents the numeric mapping.
+
+`GET /auth/profile` includes the caller's `permissions` (`canCreate`, `canEdit`, `canPublish`, `canManage`, `canPublishInstitutionWide`, `canPublishUrgent`, `canBroadcastEmergency`) and `mustChangePassword`. Login and token refresh also return `mustChangePassword`. Student and Staff receive false permission flags. Scoped admin flags reflect the saved grants; LeadSchoolAdmin and SuperAdmin receive their effective platform/institution permissions.
+
+`POST /admin/administrators` creates FacultyAdmin, DepartmentAdmin, or CourseRep accounts and emails a single-use password setup link to the assigned email. The link expires after 24 hours. The administrator chooses a password through the existing reset-password page; until then login/profile reports `mustChangePassword: true`. Successful password setup or `POST /auth/change-password` clears the flag. The invitation email contains the account email and setup/sign-in link; it does not send a reusable password in plain text.
 
 ## Notifications and analytics
 
@@ -12,31 +16,31 @@ Authenticated mobile clients register or deactivate FCM devices with `POST /devi
 | POST `/admin/users` | SuperAdmin | Compatibility alias for initial LeadSchoolAdmin provisioning; same request shape as `/admin/lead-administrators` |
 | POST `/admin/lead-administrators` | SuperAdmin | `{email, password, firstName, lastName, institutionId}`; creates the institution's one initial LeadSchoolAdmin and emails a one-time password setup link; conflicts if one already exists |
 | PATCH `/admin/users/{id}` | SuperAdmin | `{role, isActive}`; assigns Student/Staff roles and updates activation; invalidates refresh token |
-| PUT `/admin/users/{id}` | SuperAdmin | Replaces editable user fields with `{email, firstName, lastName, institutionId, role, isActive}`. Accepts Student, Staff, LeadSchoolAdmin, NewsAdmin, or CalendarAdmin; never SuperAdmin. Email must be unique, the institution active, and only one LeadSchoolAdmin may belong to an institution. Moving institutions clears the user's academic hierarchy and invalidates existing access/refresh tokens. Passwords and security fields are not changed. |
+| PUT `/admin/users/{id}` | SuperAdmin | Replaces editable user fields with `{email, firstName, lastName, institutionId, role, isActive}`. Accepts Student, Staff, or LeadSchoolAdmin; never SuperAdmin or scoped sub-admin roles. Email must be unique, the institution active, and only one LeadSchoolAdmin may belong to an institution. Moving institutions clears the user's academic hierarchy and invalidates existing access/refresh tokens. Passwords and security fields are not changed. |
 | GET `/admin/content/pending` | LeadSchoolAdmin, SuperAdmin | Legacy PendingApproval-only monitoring view; Leads are restricted to their own institution |
 | GET `/admin/content` | LeadSchoolAdmin, SuperAdmin | Content monitoring list with `institutionId`, `type`, `status`, `search`, `page`, and `pageSize` filters; includes author, audience and reach data; Leads are restricted to their own institution |
-| GET `/admin/administrators` | LeadSchoolAdmin, SuperAdmin | Lists delegated NewsAdmin and CalendarAdmin accounts; LeadSchoolAdmins are limited to their institution; SuperAdmins can filter by `institutionId` |
-| GET `/admin/administrators/{id}` | LeadSchoolAdmin, SuperAdmin | Reads a delegated administrator in the caller's permitted institution scope |
-| POST `/admin/administrators` | LeadSchoolAdmin, SuperAdmin | Creates a NewsAdmin or CalendarAdmin with `{email, password, firstName, lastName, institutionId, role}`; LeadSchoolAdmins can only assign roles in their institution; password requires at least 12 characters |
-| PATCH `/admin/administrators/{id}` | LeadSchoolAdmin, SuperAdmin | Changes a delegated admin's role between NewsAdmin and CalendarAdmin or activates/deactivates the account; invalidates its refresh token |
+| GET `/admin/administrators` | LeadSchoolAdmin, SuperAdmin | Lists FacultyAdmin, DepartmentAdmin, and CourseRep accounts; LeadSchoolAdmins are limited to their institution; SuperAdmins can filter by `institutionId` |
+| GET `/admin/administrators/{id}` | LeadSchoolAdmin, SuperAdmin | Reads a scoped administrator in the caller's permitted institution scope |
+| POST `/admin/administrators` | LeadSchoolAdmin, SuperAdmin | Creates FacultyAdmin, DepartmentAdmin, or CourseRep with `{email, firstName, lastName, institutionId, role, ...scope/permissions}`; optional legacy `password` is accepted; sends a one-time password setup link |
+| PATCH `/admin/administrators/{id}` | LeadSchoolAdmin, SuperAdmin | Changes an administrator's role, scope, permissions, or active state; invalidates its refresh token |
 | GET `/content/pending-approval` | LeadSchoolAdmin, SuperAdmin | Lists pending content; supports optional `institutionId` and `type`; LeadSchoolAdmins are limited to their institution |
 | POST `/emergency-alerts` | LeadSchoolAdmin, SuperAdmin | Publishes an urgent announcement to active students and staff in the sender's institution and immediately queues notifications, regardless of announcement/push preferences |
 | GET `/admin/platform-settings` | SuperAdmin | Reads platform name, support contacts, maintenance mode, listing fee, invoice days and event payment hold setting; returns defaults until saved |
 | PUT `/admin/platform-settings` | SuperAdmin | Saves the same settings; request fields: `platformName`, `supportEmail`, `supportPhone`, `maintenanceMode`, `listingFee`, `invoiceDays`, `holdEventsUntilPayment` |
-| POST `/calendar/{id}/submit` | LeadSchoolAdmin, CalendarAdmin, SuperAdmin | Submits a calendar draft for LeadSchoolAdmin review |
+| POST `/calendar/{id}/submit` | LeadSchoolAdmin, SuperAdmin | Submits a calendar draft for review |
 | POST `/calendar/{id}/publish` | LeadSchoolAdmin, SuperAdmin | Publishes only a `PendingApproval` calendar |
 | POST `/calendar/{id}/reject` | LeadSchoolAdmin, SuperAdmin | Rejects a pending calendar with a required `reason`; the calendar admin can revise and resubmit it |
 | POST `/calendar/{id}/unpublish` | LeadSchoolAdmin, SuperAdmin | Moves a published calendar back to Draft, removes its official flag, and requires resubmission before it can be published again |
-| GET `/institution/stats` | LeadSchoolAdmin, NewsAdmin, CalendarAdmin, SuperAdmin | Institution-scoped admins see their own institution; SuperAdmins see platform-wide totals |
+| GET `/institution/stats` | LeadSchoolAdmin, FacultyAdmin, DepartmentAdmin, CourseRep, SuperAdmin | Institution-scoped admins see their own institution; SuperAdmins see platform-wide totals |
 | GET `/institution/stats/registrations-by-department` | Institution admins, SuperAdmin | Returns per-department student, staff, and total registration counts; SuperAdmin must provide `institutionId`; institution admins are scoped to their institution |
 | GET `/institution/stats/weekly-active-students` | Institution admins, SuperAdmin | Returns distinct active students with login, refresh, or feed activity during the previous seven days; SuperAdmin must provide `institutionId` |
-| POST `/calendar/{id}/media` | LeadSchoolAdmin, CalendarAdmin, SuperAdmin | Uploads/replaces a calendar image using multipart field `file` for Draft or Rejected calendars; institution admins are restricted to their institution |
-| GET `/departments?institutionId={id}` | LeadSchoolAdmin, NewsAdmin, CalendarAdmin, SuperAdmin | Lists departments with faculty, institution, programme and academic-level details; institution admins are scoped to their institution |
-| GET `/departments/{id}` | LeadSchoolAdmin, NewsAdmin, CalendarAdmin, SuperAdmin | Reads one department in the caller's permitted institution scope |
-| GET `/auth/notification-preferences` | LeadSchoolAdmin, NewsAdmin, CalendarAdmin, SuperAdmin | Reads the caller's email/push toggles and summary cadence |
-| PUT `/auth/notification-preferences` | LeadSchoolAdmin, NewsAdmin, CalendarAdmin, SuperAdmin | Saves `{emailNotificationsEnabled, pushNotificationsEnabled, summaryCadence}`; cadence is `Immediate`, `Daily`, `Weekly`, or `Never` |
+| POST `/calendar/{id}/media` | LeadSchoolAdmin, SuperAdmin | Uploads/replaces a calendar image using multipart field `file` for Draft or Rejected calendars |
+| GET `/departments?institutionId={id}` | LeadSchoolAdmin, FacultyAdmin, DepartmentAdmin, CourseRep, SuperAdmin | Lists departments with faculty, institution, programme and academic-level details; institution admins are scoped to their institution |
+| GET `/departments/{id}` | LeadSchoolAdmin, FacultyAdmin, DepartmentAdmin, CourseRep, SuperAdmin | Reads one department in the caller's permitted institution scope |
+| GET `/auth/notification-preferences` | LeadSchoolAdmin, FacultyAdmin, DepartmentAdmin, CourseRep, SuperAdmin | Reads the caller's email/push toggles and summary cadence |
+| PUT `/auth/notification-preferences` | LeadSchoolAdmin, FacultyAdmin, DepartmentAdmin, CourseRep, SuperAdmin | Saves `{emailNotificationsEnabled, pushNotificationsEnabled, summaryCadence}`; cadence is `Immediate`, `Daily`, `Weekly`, or `Never` |
 | PUT `/auth/academic-settings` | Authenticated active user | Existing fields plus optional `allCampusFeed` (default false) |
-| GET `/auth/profile` | Authenticated active user | Profile and preference fields, `allCampusFeed`, and nullable `profileImageUrl` (a short-lived signed URL when a photo exists) |
+| GET `/auth/profile` | Authenticated active user | Profile and preference fields, `permissions`, `mustChangePassword`, `allCampusFeed`, and nullable `profileImageUrl` (a short-lived signed URL when a photo exists) |
 | POST `/auth/profile/photo` | Authenticated active user | Multipart `file` (JPEG, PNG, or WebP; max 5 MB); validates and converts the image to WebP, then replaces the caller's own profile photo |
 | DELETE `/auth/profile/photo` | Authenticated active user | Removes the caller's own profile photo; returns 204 |
 

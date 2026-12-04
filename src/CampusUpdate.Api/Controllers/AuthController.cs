@@ -77,7 +77,7 @@ public sealed class AuthController(
         user.RefreshTokenHash = tokenService.HashRefreshToken(pair.RefreshToken);
         user.RefreshTokenExpiresAt = DateTimeOffset.UtcNow.AddDays(jwtOptions.Value.RefreshTokenDays);
         await db.SaveChangesAsync(cancellationToken);
-        return Ok(new AuthResponse(user.Id, pair.AccessToken, pair.RefreshToken, pair.ExpiresAt));
+        return Ok(new AuthResponse(user.Id, pair.AccessToken, pair.RefreshToken, pair.ExpiresAt, user.MustChangePassword));
     }
 
     [HttpPost("forgot-password")]
@@ -129,6 +129,7 @@ public sealed class AuthController(
         }
 
         user.PasswordHash = passwordHasher.HashPassword(user, request.NewPassword);
+        user.MustChangePassword = false;
         user.PasswordResetCodeHash = null;
         user.PasswordResetExpiresAt = null;
         user.PasswordResetAttempts = 0;
@@ -153,7 +154,7 @@ public sealed class AuthController(
         user.RefreshTokenExpiresAt = DateTimeOffset.UtcNow.AddDays(jwtOptions.Value.RefreshTokenDays);
         db.UserActivities.Add(new UserActivity { UserId = user.Id, InstitutionId = user.InstitutionId, ActivityType = "session_refresh", OccurredAt = DateTimeOffset.UtcNow });
         await db.SaveChangesAsync(cancellationToken);
-        return Ok(new AuthResponse(user.Id, pair.AccessToken, pair.RefreshToken, pair.ExpiresAt));
+        return Ok(new AuthResponse(user.Id, pair.AccessToken, pair.RefreshToken, pair.ExpiresAt, user.MustChangePassword));
     }
 
     [Authorize]
@@ -246,6 +247,7 @@ public sealed class AuthController(
             return BadRequest(new ProblemDetails { Title = "The new password must be different from the current password." });
 
         user.PasswordHash = passwordHasher.HashPassword(user, request.NewPassword);
+        user.MustChangePassword = false;
         user.RefreshTokenHash = null;
         user.RefreshTokenExpiresAt = null;
         await db.SaveChangesAsync(cancellationToken);
@@ -406,8 +408,25 @@ public sealed class AuthController(
             user.FeedPreference.AdvertisementsEnabled,
             user.FeedPreference.PushNotificationsEnabled,
             user.FeedPreference.AllCampusFeed,
-            imageUrl);
+            imageUrl,
+            ToAdminPermissionsResponse(user),
+            user.MustChangePassword);
     }
+
+    private static UserAdminPermissionsResponse ToAdminPermissionsResponse(AppUser user) => user.Role switch
+    {
+        UserRole.SuperAdmin => new(true, true, true, true, true, true, true),
+        UserRole.LeadSchoolAdmin => new(true, true, true, true, true, true, true),
+        UserRole.FacultyAdmin or UserRole.DepartmentAdmin or UserRole.CourseRep => new(
+            user.AdminPermissions.CanCreate,
+            user.AdminPermissions.CanEdit,
+            user.AdminPermissions.CanPublish,
+            user.AdminPermissions.CanManage,
+            user.AdminPermissions.CanPublishInstitutionWide,
+            user.AdminPermissions.CanPublishUrgent,
+            user.AdminPermissions.CanBroadcastEmergency),
+        _ => new(false, false, false, false, false, false, false)
+    };
 
     private async Task TryDeleteProfileImageAsync(string objectKey, CancellationToken cancellationToken)
     {

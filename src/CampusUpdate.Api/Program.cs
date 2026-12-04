@@ -38,7 +38,16 @@ builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 builder.Services.AddControllers().AddJsonOptions(options =>
     options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options => options.AddSchemaTransformer((schema, context, _) =>
+{
+    if (context.JsonTypeInfo.Type == typeof(UserRole))
+    {
+        schema.Type = JsonSchemaType.String;
+        schema.Enum = Enum.GetNames<UserRole>().Select(name => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(name)!).ToList();
+        schema.Description = "Send role names as strings; the corresponding numeric codes are also accepted for backward compatibility. Responses serialize names. Stable numeric values: Student=0, Staff=1, SuperAdmin=3, LeadSchoolAdmin=4, FacultyAdmin=7, DepartmentAdmin=8, CourseRep=9. Values 2, 5, and 6 are retired and reserved.";
+    }
+    return Task.CompletedTask;
+}));
 builder.Services.AddSwaggerGen(options =>
 {
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
@@ -49,6 +58,7 @@ builder.Services.AddSwaggerGen(options =>
         Description = "Sign in with POST /api/v1/auth/login, copy the accessToken from the response, then paste the token here."
     });
     options.OperationFilter<AuthorizeOperationFilter>();
+    options.SchemaFilter<UserRoleSchemaFilter>();
 });
 builder.Services.AddInfrastructure(builder.Configuration);
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];

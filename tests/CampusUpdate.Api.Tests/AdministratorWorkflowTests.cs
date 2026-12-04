@@ -37,12 +37,57 @@ public sealed class AdministratorWorkflowTests : IDisposable
         var create = await _client.PostAsJsonAsync("/api/v1/admin/administrators",
             new CreateInstitutionAdministratorRequest(
                 "faculty-admin@example.test", "long-test-password", "Faculty", "Editor",
-                _factory.SchoolId, UserRole.FacultyAdmin, _factory.OwnFacultyId));
+                _factory.SchoolId, UserRole.FacultyAdmin, _factory.OwnFacultyId,
+                Permissions: new AdminPermissionsRequest(true, false, true, false, true, false, true, true)));
 
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var created = await create.Content.ReadFromJsonAsync<InstitutionAdministratorResponse>(JsonOptions);
         Assert.NotNull(created);
         Assert.Equal(UserRole.FacultyAdmin, created.Role);
+        Assert.Equal(1, _factory.EmailSender.AdministratorInvitationSendCount);
+        Assert.NotNull(_factory.EmailSender.LastAdministratorInvitationCode);
+
+        var login = await _client.PostAsJsonAsync("/api/v1/auth/login",
+            new LoginRequest("faculty-admin@example.test", "long-test-password"));
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var loginResponse = await login.Content.ReadFromJsonAsync<AuthResponse>(JsonOptions);
+        Assert.True(loginResponse!.MustChangePassword);
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", loginResponse.AccessToken);
+        var profileResponse = await _client.GetAsync("/api/v1/auth/profile");
+        var profile = await profileResponse.Content.ReadFromJsonAsync<UserProfileResponse>(JsonOptions);
+        Assert.True(profile!.MustChangePassword);
+        Assert.True(profile.Permissions.CanCreate);
+        Assert.False(profile.Permissions.CanEdit);
+        Assert.True(profile.Permissions.CanPublish);
+        Assert.True(profile.Permissions.CanManage);
+        Assert.False(profile.Permissions.CanPublishInstitutionWide);
+        Assert.True(profile.Permissions.CanPublishUrgent);
+        Assert.True(profile.Permissions.CanBroadcastEmergency);
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await _client.PostAsJsonAsync("/api/v1/auth/reset-password",
+                new ResetPasswordRequest("faculty-admin@example.test", _factory.EmailSender.LastAdministratorInvitationCode!, "new-admin-password-123"))).StatusCode);
+        var refreshedProfileResponse = await _client.GetAsync("/api/v1/auth/profile");
+        var refreshedProfile = await refreshedProfileResponse.Content.ReadFromJsonAsync<UserProfileResponse>(JsonOptions);
+        Assert.False(refreshedProfile!.MustChangePassword);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            var invitedUser = db.Users.Single(user => user.Email == "faculty-admin@example.test");
+            invitedUser.MustChangePassword = true;
+            db.SaveChanges();
+        }
+        var temporaryPasswordLogin = await _client.PostAsJsonAsync("/api/v1/auth/login",
+            new LoginRequest("faculty-admin@example.test", "new-admin-password-123"));
+        var temporaryPasswordAuth = await temporaryPasswordLogin.Content.ReadFromJsonAsync<AuthResponse>(JsonOptions);
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", temporaryPasswordAuth!.AccessToken);
+        Assert.True((await _client.GetFromJsonAsync<UserProfileResponse>("/api/v1/auth/profile", JsonOptions))!.MustChangePassword);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await _client.PostAsJsonAsync("/api/v1/auth/change-password",
+                new ChangePasswordRequest("new-admin-password-123", "another-admin-password-456"))).StatusCode);
+        Assert.False((await _client.GetFromJsonAsync<UserProfileResponse>("/api/v1/auth/profile", JsonOptions))!.MustChangePassword);
+        Login(UserRole.LeadSchoolAdmin);
 
         Assert.Equal(HttpStatusCode.Forbidden,
             (await _client.PostAsJsonAsync("/api/v1/admin/administrators",
@@ -78,6 +123,9 @@ public sealed class AdministratorWorkflowTests : IDisposable
         Assert.Contains("/api/v1/institution/stats/weekly-active-students", openApiDocument, StringComparison.Ordinal);
         Assert.Contains("/api/v1/auth/profile/photo", openApiDocument, StringComparison.Ordinal);
         Assert.Contains("profileImageUrl", openApiDocument, StringComparison.Ordinal);
+        Assert.Contains("mustChangePassword", openApiDocument, StringComparison.Ordinal);
+        Assert.Contains("canBroadcastEmergency", openApiDocument, StringComparison.Ordinal);
+        Assert.Contains("LeadSchoolAdmin=4", openApiDocument, StringComparison.Ordinal);
         Assert.Contains("isEmergencyAlert", openApiDocument, StringComparison.Ordinal);
 
         var response = await _client.GetAsync("/swagger/v1/swagger.json");
@@ -91,6 +139,9 @@ public sealed class AdministratorWorkflowTests : IDisposable
         Assert.Contains("/api/v1/institution/stats/weekly-active-students", document, StringComparison.Ordinal);
         Assert.Contains("/api/v1/auth/profile/photo", document, StringComparison.Ordinal);
         Assert.Contains("profileImageUrl", document, StringComparison.Ordinal);
+        Assert.Contains("mustChangePassword", document, StringComparison.Ordinal);
+        Assert.Contains("canBroadcastEmergency", document, StringComparison.Ordinal);
+        Assert.Contains("LeadSchoolAdmin=4", document, StringComparison.Ordinal);
         Assert.Contains("LeadSchoolAdmin", document, StringComparison.Ordinal);
         Assert.Contains("FacultyAdmin", document, StringComparison.Ordinal);
         Assert.Contains("DepartmentAdmin", document, StringComparison.Ordinal);
@@ -98,6 +149,25 @@ public sealed class AdministratorWorkflowTests : IDisposable
         Assert.DoesNotContain("NewsAdmin", document, StringComparison.Ordinal);
         Assert.DoesNotContain("CalendarAdmin", document, StringComparison.Ordinal);
         Assert.Contains("isEmergencyAlert", document, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AdministratorCreateAcceptsStableNumericRoleValue()
+    {
+        Login(UserRole.LeadSchoolAdmin);
+        var response = await _client.PostAsJsonAsync("/api/v1/admin/administrators", new
+        {
+            email = "numeric-faculty-admin@example.test",
+            firstName = "Numeric",
+            lastName = "Admin",
+            institutionId = _factory.SchoolId,
+            role = 7,
+            facultyId = _factory.OwnFacultyId
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<InstitutionAdministratorResponse>(JsonOptions);
+        Assert.Equal(UserRole.FacultyAdmin, created!.Role);
     }
 
     [Fact]

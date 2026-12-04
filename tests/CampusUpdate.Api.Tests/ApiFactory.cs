@@ -178,6 +178,8 @@ public sealed class TestEmailSender : IEmailSender
     public int PasswordResetSendCount { get; private set; }
     public string? LastLeadAdminSetupCode { get; private set; }
     public int LeadAdminSetupSendCount { get; private set; }
+    public string? LastAdministratorInvitationCode { get; private set; }
+    public int AdministratorInvitationSendCount { get; private set; }
     public Task SendVerificationAsync(string email, string code, CancellationToken ct) => Task.CompletedTask;
     public Task SendPasswordResetAsync(string email, string code, CancellationToken ct)
     {
@@ -189,6 +191,12 @@ public sealed class TestEmailSender : IEmailSender
     {
         LastLeadAdminSetupCode = code;
         LeadAdminSetupSendCount++;
+        return Task.CompletedTask;
+    }
+    public Task SendAdministratorInvitationAsync(string email, string firstName, UserRole role, string code, CancellationToken ct)
+    {
+        LastAdministratorInvitationCode = code;
+        AdministratorInvitationSendCount++;
         return Task.CompletedTask;
     }
 }
