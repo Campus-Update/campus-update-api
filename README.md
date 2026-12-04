@@ -8,7 +8,7 @@ Central REST API for the Campus Update mobile, school-admin, and super-admin app
 - PostgreSQL 17 with Entity Framework Core
 - JWT access and rotating refresh tokens
 - OpenAPI at `/openapi/v1.json`
-- Swagger UI at `/swagger/index.html` 
+- Swagger UI at `/swagger/index.html`
 - Firebase Cloud Messaging integration is planned for push delivery only
 
 ## Core schema
@@ -19,7 +19,7 @@ The initial migration provides:
 - users, roles, academic assignments, and feed preferences
 - news, announcements, events, and advertisements through a shared content model
 - audience targeting at every academic hierarchy level
-- urgency, source attribution, publishing approval states, and attachments
+- urgency, source attribution, direct admin publishing, and attachments
 
 ## Run locally
 
@@ -30,10 +30,12 @@ Copy-Item .env.example .env
 docker compose up -d postgres
 dotnet tool restore
 dotnet tool run dotnet-ef database update --project src/CampusUpdate.Infrastructure --startup-project src/CampusUpdate.Api
-dotnet run --project src/CampusUpdate.Api
+dotnet run --project src/CampusUpdate.A
 ```
 
-The API starts using the URL shown by `dotnet run`. Check `/health` and, in development, use the interactive Swagger UI at `/swagger` or the OpenAPI document at `/openapi/v1.json`.
+The API starts using the URL shown by `dotnet run`. Check `/health` and use the interactive Swagger UI at `/swagger` or the OpenAPI document at `/openapi/v1.json` in Development and Staging.
+
+To call a protected endpoint in Swagger, run `POST /api/v1/auth/login`, copy `accessToken` from the response, click **Authorize**, and paste the token. Swagger adds the `Bearer` prefix automatically. The feed filters are optional, so `GET /api/v1/feed` can be executed without entering any query values. Production Swagger remains disabled unless `Swagger__Enabled=true` is explicitly configured.
 
 ## Quality checks
 
@@ -54,15 +56,15 @@ The development database password must match `ConnectionStrings__Postgres` in yo
 
 # Foundation API additions
 
-All HTTP routes use `/api/v1`. JWT role values are `Student`, `Staff`, `SchoolAdmin`, `SuperAdmin`. Existing authentication and content contracts remain in place. Development Swagger is available at `/swagger`.
+All HTTP routes use `/api/v1`. Current roles and stable numeric values are `Student=0`, `Staff=1`, `SuperAdmin=3`, `LeadSchoolAdmin=4`, `FacultyAdmin=7`, `DepartmentAdmin=8`, and `CourseRep=9` (2, 5, and 6 are reserved). JSON returns role names and accepts either names or numeric values. `/auth/profile` includes the seven effective admin permission flags and `mustChangePassword`; administrator invitations send a single-use 24-hour password setup link instead of a reusable password by email. Development Swagger is available at `/swagger`.
 
-| Method and route | Access | Request / result |
-| --- | --- | --- |
-| POST `/admin/schools` | SuperAdmin | `{name, slug, state, isActive}`; 201 with institution ID and fields; duplicate slug 409 |
-| POST `/admin/users` | SuperAdmin | `{email, password, firstName, lastName, institutionId}`; creates a SchoolAdmin for an active institution, 201 without credentials; duplicate email 409 |
-| PATCH `/admin/users/{id}` | SuperAdmin | `{role, isActive}`; roles Student/Staff/SchoolAdmin only; invalidates refresh token; 200 without credentials |
-| PUT `/auth/academic-settings` | Authenticated active user | Existing fields plus optional `allCampusFeed` (default false) |
-| GET `/auth/profile` | Authenticated active user | Existing profile fields plus `allCampusFeed` |
+| Method and route              | Access                    | Request / result                                                                                                                                       |
+| ----------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| POST `/admin/schools`         | SuperAdmin                | `{name, slug, state, isActive}`; 201 with institution ID and fields; duplicate slug 409                                                                |
+| POST `/admin/users`           | SuperAdmin                | `{email, password, firstName, lastName, institutionId}`; creates a LeadSchoolAdmin for an active institution, 201 without credentials; duplicate email 409 |
+| PATCH `/admin/users/{id}`     | SuperAdmin                | `{role, isActive}`; roles Student/Staff/LeadSchoolAdmin only; invalidates refresh token; 200 without credentials                                           |
+| PUT `/auth/academic-settings` | Authenticated active user | Existing fields plus optional `allCampusFeed` (default false)                                                                                          |
+| GET `/auth/profile`           | Authenticated active user | Existing profile fields plus `allCampusFeed`                                                                                                           |
 
 Administrator passwords require at least 12 characters. School name/state are required and bounded; slugs contain lowercase letters, numbers and single hyphen separators. Initial super-admin creation is an operator command documented in `environments.md`, not an HTTP route. This API cannot create or modify other super administrators.
 
@@ -76,3 +78,4 @@ Apply the `FoundationAccessControl` migration before running this version. It ad
 
 HTTP regression tests exercise real JWT authentication with an isolated in-memory database. CI additionally applies migrations to PostgreSQL 17, runs initial administrator bootstrap and checks its repeat refusal, verifies repeatable development seeding, and confirms that staging rejects demo seeding. These checks do not provision or validate deployed cloud environments.
 
+See [Stage 3 client integration](docs/stage-3-integration.md) for calendar upload, audience selection, notification acknowledgements and analytics.
