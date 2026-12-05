@@ -75,6 +75,170 @@ public sealed class AccessControlTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/v1/auth/profile")).StatusCode);
     }
 
+    [Theory]
+    [InlineData(UserRole.Student)]
+    [InlineData(UserRole.Staff)]
+    public async Task StudentOrStaffCanDeleteOwnAccountAndRelatedData(UserRole role)
+    {
+        var userId = Login(role);
+        var imageKey = $"profile-images/{userId:N}/photo.webp";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            var user = await db.Users.SingleAsync(x => x.Id == userId);
+            user.ProfileImageKey = imageKey;
+            db.DeviceInstallations.Add(new CampusUpdate.Domain.Notifications.DeviceInstallation
+            {
+                UserId = userId,
+                Token = "device-token",
+                LastSeenAt = DateTimeOffset.UtcNow
+            });
+            db.UserNotifications.Add(new CampusUpdate.Domain.Notifications.UserNotification
+            {
+                UserId = userId,
+                Title = "Message",
+                Body = "Body"
+            });
+            db.ContentViews.Add(new CampusUpdate.Domain.Notifications.ContentView
+            {
+                UserId = userId,
+                ContentItemId = _factory.PublishedId,
+                InstitutionId = _factory.SchoolId
+            });
+            db.UserActivities.Add(new CampusUpdate.Domain.Notifications.UserActivity
+            {
+                UserId = userId,
+                InstitutionId = _factory.SchoolId,
+                ActivityType = "login"
+            });
+            await db.SaveChangesAsync();
+            var device = await db.DeviceInstallations.SingleAsync(x => x.UserId == userId);
+            var notification = await db.UserNotifications.SingleAsync(x => x.UserId == userId);
+            db.NotificationDeliveries.Add(new CampusUpdate.Domain.Notifications.NotificationDelivery
+            {
+                NotificationId = notification.Id,
+                DeviceInstallationId = device.Id
+            });
+            await db.SaveChangesAsync();
+            var storage = (TestMediaStorage)scope.ServiceProvider.GetRequiredService<CampusUpdate.Infrastructure.Media.IMediaStorage>();
+            storage.Files[imageKey] = [1, 2, 3];
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync("/api/v1/auth/account")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/v1/auth/profile")).StatusCode);
+        using var verifyScope = _factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+        Assert.False(await verifyDb.Users.AnyAsync(x => x.Id == userId));
+        Assert.False(await verifyDb.FeedPreferences.AnyAsync(x => x.UserId == userId));
+        Assert.False(await verifyDb.DeviceInstallations.AnyAsync(x => x.UserId == userId));
+        Assert.False(await verifyDb.UserNotifications.AnyAsync(x => x.UserId == userId));
+        Assert.Empty(await verifyDb.NotificationDeliveries.ToListAsync());
+        Assert.False(await verifyDb.ContentViews.AnyAsync(x => x.UserId == userId));
+        Assert.False(await verifyDb.UserActivities.AnyAsync(x => x.UserId == userId));
+        var verifyStorage = (TestMediaStorage)verifyScope.ServiceProvider.GetRequiredService<CampusUpdate.Infrastructure.Media.IMediaStorage>();
+        Assert.DoesNotContain(imageKey, verifyStorage.Files.Keys);
+    }
+
+    [Fact]
+    public async Task AdminCannotDeleteAccountThroughMobileRoute()
+    {
+        var userId = Login(UserRole.LeadSchoolAdmin);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _client.DeleteAsync("/api/v1/auth/account")).StatusCode);
+        using var scope = _factory.Services.CreateScope();
+        Assert.True(await scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>().Users.AnyAsync(x => x.Id == userId));
+    }
+
+    [Fact]
+    public async Task AnonymousCannotDeleteAccount()
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.DeleteAsync("/api/v1/auth/account")).StatusCode);
+    }
+
+    [Fact]
+    public async Task StructureSettingsControlPublicHierarchyAndRegistrationWithoutDeletingRecords()
+    {
+        Login(UserRole.SuperAdmin);
+        Guid departmentId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            var department = new Department
+            {
+                InstitutionId = _factory.SchoolId,
+                FacultyId = _factory.OwnFacultyId,
+                Name = "Computer Science",
+                Code = "CSC"
+            };
+            db.Departments.Add(department);
+            await db.SaveChangesAsync();
+            departmentId = department.Id;
+        }
+
+        var settingsUrl = $"/api/v1/admin/schools/{_factory.SchoolId}/structure/settings";
+        var initial = await _client.GetFromJsonAsync<SchoolStructureSettingsResponse>(settingsUrl, JsonOptions);
+        Assert.Equal(new SchoolStructureSettingsResponse(true, true, true, true), initial);
+
+        var saved = await _client.PutAsJsonAsync(settingsUrl,
+            new { usesColleges = false, usesFaculties = false, usesDepartments = true, usesAcademicLevels = false });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Assert.Equal(new SchoolStructureSettingsResponse(false, false, true, false),
+            await saved.Content.ReadFromJsonAsync<SchoolStructureSettingsResponse>(JsonOptions));
+
+        var schools = await _client.GetFromJsonAsync<InstitutionResponse[]>("/api/v1/schools", JsonOptions);
+        var publicSchool = Assert.Single(schools!, x => x.Id == _factory.SchoolId);
+        Assert.Empty(publicSchool.Faculties);
+        Assert.Contains(publicSchool.Departments, x => x.Id == departmentId);
+        Assert.False(publicSchool.StructureSettings.UsesFaculties);
+
+        var detail = await _client.GetFromJsonAsync<AdminSchoolDetailResponse>(
+            $"/api/v1/admin/schools/{_factory.SchoolId}", JsonOptions);
+        Assert.Contains(detail!.Faculties, x => x.Id == _factory.OwnFacultyId);
+        using (var scope = _factory.Services.CreateScope())
+            Assert.True(await scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>()
+                .Departments.AnyAsync(x => x.Id == departmentId));
+
+        var invalid = new RegisterRequest("wrong-scope@example.test", "test-password-123", "Test", "Student",
+            UserRole.Student, _factory.SchoolId, _factory.OwnFacultyId, departmentId, null, null, null);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await _client.PostAsJsonAsync("/api/v1/auth/register", invalid)).StatusCode);
+        var valid = invalid with { Email = "direct-department@example.test", FacultyId = null };
+        Assert.Equal(HttpStatusCode.Created,
+            (await _client.PostAsJsonAsync("/api/v1/auth/register", valid)).StatusCode);
+
+        var oldFacultyAudience = Content(_factory.SchoolId) with
+        {
+            Audiences = [new AudienceRequest(_factory.SchoolId, _factory.OwnFacultyId, departmentId, null, null)]
+        };
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await _client.PostAsJsonAsync("/api/v1/content/json", oldFacultyAudience)).StatusCode);
+        var directDepartmentAudience = oldFacultyAudience with
+        {
+            Audiences = [new AudienceRequest(_factory.SchoolId, null, departmentId, null, null)]
+        };
+        Assert.Equal(HttpStatusCode.Created,
+            (await _client.PostAsJsonAsync("/api/v1/content/json", directDepartmentAudience)).StatusCode);
+    }
+
+    [Fact]
+    public async Task StructureSettingsRejectMissingAndIncompatibleSwitchesAndRequireSuperAdmin()
+    {
+        Login(UserRole.SuperAdmin);
+        var url = $"/api/v1/admin/schools/{_factory.SchoolId}/structure/settings";
+        Assert.Equal(HttpStatusCode.BadRequest, (await _client.PutAsJsonAsync(url,
+            new { usesColleges = true, usesFaculties = false, usesDepartments = true, usesAcademicLevels = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _client.PutAsJsonAsync(url,
+            new { usesColleges = false, usesFaculties = false, usesDepartments = false, usesAcademicLevels = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _client.PutAsJsonAsync(url,
+            new { usesColleges = false, usesFaculties = false })).StatusCode);
+        Assert.Equal(new SchoolStructureSettingsResponse(true, true, true, true),
+            await _client.GetFromJsonAsync<SchoolStructureSettingsResponse>(url, JsonOptions));
+
+        Login(UserRole.LeadSchoolAdmin);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _client.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _client.PutAsJsonAsync(url,
+            new { usesColleges = false, usesFaculties = false, usesDepartments = true, usesAcademicLevels = false })).StatusCode);
+    }
+
     [Fact]
     public async Task InvalidOnboardingRequestsReturn400WithoutAuditRecords()
     {

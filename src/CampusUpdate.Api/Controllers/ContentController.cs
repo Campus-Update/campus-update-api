@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CampusUpdate.Api.Contracts;
+using CampusUpdate.Api.Schools;
 using CampusUpdate.Domain.Content;
 using CampusUpdate.Domain.Users;
 using CampusUpdate.Infrastructure.Persistence;
@@ -475,23 +476,8 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
     private async Task<bool> AudienceIsValid(AudienceRequest audience, CancellationToken cancellationToken)
     {
         if (!Enum.IsDefined(audience.TargetAudience)) return false;
-        if (!await db.Institutions.AnyAsync(x => x.Id == audience.InstitutionId && x.IsActive, cancellationToken))
-            return false;
-        if (audience.FacultyId is not null && !await db.Faculties.AnyAsync(
-                x => x.Id == audience.FacultyId && x.InstitutionId == audience.InstitutionId && x.IsActive, cancellationToken))
-            return false;
-        if (audience.DepartmentId is not null && !await db.Departments.AnyAsync(
-                x => x.Id == audience.DepartmentId && x.InstitutionId == audience.InstitutionId &&
-                    x.FacultyId == audience.FacultyId && x.IsActive &&
-                    (x.Faculty == null || x.Faculty.IsActive), cancellationToken))
-            return false;
-        if (audience.ProgrammeId is not null && (audience.DepartmentId is null || !await db.Programmes.AnyAsync(
-                x => x.Id == audience.ProgrammeId && x.DepartmentId == audience.DepartmentId && x.IsActive, cancellationToken)))
-            return false;
-        if (audience.AcademicLevelId is not null && (audience.ProgrammeId is null || !await db.AcademicLevels.AnyAsync(
-                x => x.Id == audience.AcademicLevelId && x.ProgrammeId == audience.ProgrammeId && x.IsActive, cancellationToken)))
-            return false;
-        return true;
+        return await AcademicHierarchyValidator.IsValidAsync(db, audience.InstitutionId, audience.FacultyId,
+            audience.DepartmentId, audience.ProgrammeId, audience.AcademicLevelId, cancellationToken);
     }
 
     private async Task<AppUser?> CurrentUser(CancellationToken cancellationToken) =>
