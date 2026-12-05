@@ -205,11 +205,19 @@ public sealed class InstitutionAdministratorsController(
     private async Task<bool> ScopeIsValid(UserRole role, Guid institutionId, Guid? facultyId,
         Guid? departmentId, Guid? programmeId, Guid? academicLevelId, CancellationToken cancellationToken)
     {
+        var school = await db.Institutions.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == institutionId && x.IsActive, cancellationToken);
+        if (school is null ||
+            (role == UserRole.FacultyAdmin && !school.UsesFaculties) ||
+            (role is UserRole.DepartmentAdmin or UserRole.CourseRep && !school.UsesDepartments) ||
+            (role == UserRole.CourseRep && !school.UsesAcademicLevels) ||
+            (!school.UsesFaculties && facultyId is not null))
+            return false;
         if (role == UserRole.FacultyAdmin)
             return facultyId is not null && departmentId is null && programmeId is null && academicLevelId is null &&
                 await db.Faculties.AnyAsync(x => x.Id == facultyId && x.InstitutionId == institutionId && x.IsActive, cancellationToken);
         if (departmentId is null || !await db.Departments.AnyAsync(x => x.Id == departmentId &&
-            x.InstitutionId == institutionId && x.FacultyId == facultyId && x.IsActive, cancellationToken)) return false;
+            x.InstitutionId == institutionId && (!school.UsesFaculties || x.FacultyId == facultyId) && x.IsActive, cancellationToken)) return false;
         if (role == UserRole.DepartmentAdmin) return programmeId is null && academicLevelId is null;
         return role == UserRole.CourseRep && programmeId is not null && academicLevelId is not null &&
             await db.Programmes.AnyAsync(x => x.Id == programmeId && x.DepartmentId == departmentId && x.IsActive, cancellationToken) &&

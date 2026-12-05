@@ -90,6 +90,10 @@ public sealed class CampusUpdateDbContext(DbContextOptions<CampusUpdateDbContext
             entity.Property(x => x.Name).HasMaxLength(200);
             entity.Property(x => x.Slug).HasMaxLength(120);
             entity.Property(x => x.State).HasMaxLength(100);
+            entity.Property(x => x.UsesColleges).HasDefaultValue(true);
+            entity.Property(x => x.UsesFaculties).HasDefaultValue(true);
+            entity.Property(x => x.UsesDepartments).HasDefaultValue(true);
+            entity.Property(x => x.UsesAcademicLevels).HasDefaultValue(true);
             entity.HasIndex(x => x.Slug).IsUnique();
         });
 

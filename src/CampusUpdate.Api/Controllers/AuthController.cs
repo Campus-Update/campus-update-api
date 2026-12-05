@@ -5,6 +5,7 @@ using CampusUpdate.Api.Authentication;
 using CampusUpdate.Api.Auth;
 using CampusUpdate.Api.Contracts;
 using CampusUpdate.Api.Media;
+using CampusUpdate.Api.Schools;
 using CampusUpdate.Domain.Users;
 using CampusUpdate.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
@@ -234,6 +235,36 @@ public sealed class AuthController(
     }
 
     [Authorize]
+    [HttpDelete("account")]
+    public async Task<IActionResult> DeleteAccount(CancellationToken cancellationToken)
+    {
+        var user = await GetCurrentUser(cancellationToken);
+        if (user is null) return Unauthorized();
+        if (user.Role is not (UserRole.Student or UserRole.Staff)) return Forbid();
+        if (await db.ContentItems.AnyAsync(x => x.AuthorId == user.Id, cancellationToken))
+            return Conflict(new ProblemDetails { Title = "This account has authored content and cannot be deleted automatically." });
+
+        var devices = await db.DeviceInstallations.Where(x => x.UserId == user.Id).ToListAsync(cancellationToken);
+        var notifications = await db.UserNotifications.Where(x => x.UserId == user.Id).ToListAsync(cancellationToken);
+        var deviceIds = devices.Select(x => x.Id).ToArray();
+        var notificationIds = notifications.Select(x => x.Id).ToArray();
+        db.NotificationDeliveries.RemoveRange(await db.NotificationDeliveries
+            .Where(x => deviceIds.Contains(x.DeviceInstallationId) || notificationIds.Contains(x.NotificationId))
+            .ToListAsync(cancellationToken));
+        db.DeviceInstallations.RemoveRange(devices);
+        db.UserNotifications.RemoveRange(notifications);
+        db.ContentViews.RemoveRange(await db.ContentViews.Where(x => x.UserId == user.Id).ToListAsync(cancellationToken));
+        db.UserActivities.RemoveRange(await db.UserActivities.Where(x => x.UserId == user.Id).ToListAsync(cancellationToken));
+        db.Users.Remove(user);
+        var profileImageKey = user.ProfileImageKey;
+        await db.SaveChangesAsync(cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(profileImageKey))
+            await TryDeleteProfileImageAsync(profileImageKey, cancellationToken);
+        return NoContent();
+    }
+
+    [Authorize]
     [HttpPost("change-password")]
     public async Task<IActionResult> ChangePassword(
         ChangePasswordRequest request,
@@ -459,23 +490,6 @@ public sealed class AuthController(
         Guid? programmeId,
         Guid? academicLevelId,
         CancellationToken cancellationToken)
-    {
-        if (!await db.Institutions.AnyAsync(x => x.Id == institutionId && x.IsActive, cancellationToken))
-            return false;
-        if (facultyId is not null && !await db.Faculties.AnyAsync(
-                x => x.Id == facultyId && x.InstitutionId == institutionId && x.IsActive, cancellationToken))
-            return false;
-        if (departmentId is not null && !await db.Departments.AnyAsync(
-                x => x.Id == departmentId && x.InstitutionId == institutionId &&
-                     x.FacultyId == facultyId && x.IsActive &&
-                     (x.Faculty == null || x.Faculty.IsActive), cancellationToken))
-            return false;
-        if (programmeId is not null && (departmentId is null || !await db.Programmes.AnyAsync(
-                x => x.Id == programmeId && x.DepartmentId == departmentId && x.IsActive, cancellationToken)))
-            return false;
-        if (academicLevelId is not null && (programmeId is null || !await db.AcademicLevels.AnyAsync(
-                x => x.Id == academicLevelId && x.ProgrammeId == programmeId && x.IsActive, cancellationToken)))
-            return false;
-        return true;
-    }
+        => await AcademicHierarchyValidator.IsValidAsync(db, institutionId, facultyId, departmentId,
+            programmeId, academicLevelId, cancellationToken);
 }
