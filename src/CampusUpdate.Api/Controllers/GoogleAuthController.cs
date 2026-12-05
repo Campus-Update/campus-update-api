@@ -2,6 +2,7 @@ using Google.Apis.Auth;
 using CampusUpdate.Api.Auth;
 using CampusUpdate.Api.Authentication;
 using CampusUpdate.Api.Contracts;
+using CampusUpdate.Api.Schools;
 using CampusUpdate.Domain.Users;
 using CampusUpdate.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
@@ -42,7 +43,8 @@ public sealed class GoogleAuthController(
         if (user is null)
         {
             if (request.Role is not (UserRole.Student or UserRole.Staff) ||
-                !await db.Institutions.AnyAsync(x => x.Id == request.InstitutionId && x.IsActive, cancellationToken))
+                !await AcademicHierarchyValidator.IsValidAsync(db, request.InstitutionId, request.FacultyId,
+                    request.DepartmentId, request.ProgrammeId, request.AcademicLevelId, cancellationToken))
                 return BadRequest(new ProblemDetails { Title = "Complete onboarding with a valid student or staff role and institution." });
             user = new AppUser { Email = email, FirstName = request.FirstName.Trim(), LastName = request.LastName.Trim(), PasswordHash = passwordHasher.HashPassword(null!, Guid.NewGuid().ToString()), Role = request.Role, InstitutionId = request.InstitutionId, FacultyId = request.FacultyId, DepartmentId = request.DepartmentId, ProgrammeId = request.ProgrammeId, AcademicLevelId = request.AcademicLevelId, MatriculationOrStaffNumber = request.MatriculationOrStaffNumber?.Trim(), GoogleSubject = payload.Subject, FeedPreference = new FeedPreference() };
             db.Users.Add(user);

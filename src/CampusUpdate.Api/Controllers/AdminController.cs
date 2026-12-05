@@ -131,7 +131,8 @@ public sealed class AdminController(
             school.LogoUrl, school.IsActive, studentCount, staffCount, adminCount, liveContentCount, faculties)
         {
             Colleges = SchoolStructureResponses.Colleges(school, activeOnly: false),
-            Departments = SchoolStructureResponses.DirectDepartments(school, activeOnly: false)
+            Departments = SchoolStructureResponses.DirectDepartments(school, activeOnly: false),
+            StructureSettings = SchoolStructureResponses.Settings(school)
         });
     }
 

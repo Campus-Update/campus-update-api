@@ -1,5 +1,9 @@
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using System.Text.Json;
+using CampusUpdate.Api.Contracts;
 using CampusUpdate.Domain.Schools;
+using CampusUpdate.Domain.Users;
 using CampusUpdate.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,11 +18,54 @@ public sealed record SchoolStructureRequest(
     int SortOrder = 0,
     bool IsActive = true);
 
+public sealed record SchoolStructureSettingsRequest(
+    [Required] bool? UsesColleges,
+    [Required] bool? UsesFaculties,
+    [Required] bool? UsesDepartments,
+    [Required] bool? UsesAcademicLevels);
+
 [ApiController]
 [Authorize(Roles = "SuperAdmin")]
 [Route("api/v1/admin/schools/{institutionId:guid}/structure")]
 public sealed class SchoolStructureController(CampusUpdateDbContext db) : ControllerBase
 {
+    [HttpGet("settings")]
+    public async Task<ActionResult<SchoolStructureSettingsResponse>> GetSettings(
+        Guid institutionId, CancellationToken cancellationToken)
+    {
+        var school = await db.Institutions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == institutionId, cancellationToken);
+        return school is null ? NotFound() : Ok(SchoolStructureResponses.Settings(school));
+    }
+
+    [HttpPut("settings")]
+    public async Task<ActionResult<SchoolStructureSettingsResponse>> UpdateSettings(
+        Guid institutionId, SchoolStructureSettingsRequest request, CancellationToken cancellationToken)
+    {
+        var school = await db.Institutions.SingleOrDefaultAsync(x => x.Id == institutionId, cancellationToken);
+        if (school is null) return NotFound();
+        if (request.UsesColleges == true && request.UsesFaculties != true)
+            return BadRequest(new ProblemDetails { Title = "Colleges require faculties to be in use." });
+        if (request.UsesAcademicLevels == true && request.UsesDepartments != true)
+            return BadRequest(new ProblemDetails { Title = "Academic levels require departments and programmes to be in use." });
+
+        var previous = SchoolStructureResponses.Settings(school);
+        school.UsesColleges = request.UsesColleges!.Value;
+        school.UsesFaculties = request.UsesFaculties!.Value;
+        school.UsesDepartments = request.UsesDepartments!.Value;
+        school.UsesAcademicLevels = request.UsesAcademicLevels!.Value;
+        var current = SchoolStructureResponses.Settings(school);
+        db.AuditLogs.Add(new AuditLog
+        {
+            ActorId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!),
+            Action = "SchoolStructureSettingsUpdated",
+            TargetId = institutionId,
+            InstitutionId = institutionId,
+            Details = JsonSerializer.Serialize(new { previous, current })
+        });
+        await db.SaveChangesAsync(cancellationToken);
+        return Ok(current);
+    }
+
     [HttpPost("{kind}")]
     public async Task<IActionResult> Create(Guid institutionId, string kind,
         SchoolStructureRequest request, CancellationToken cancellationToken)

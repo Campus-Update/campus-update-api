@@ -2,6 +2,9 @@ using System.ComponentModel.DataAnnotations;
 
 namespace CampusUpdate.Api.Contracts;
 
+public sealed record SchoolStructureSettingsResponse(
+    bool UsesColleges, bool UsesFaculties, bool UsesDepartments, bool UsesAcademicLevels);
+
 public sealed record AcademicLevelResponse(Guid Id, string Name, int SortOrder)
 {
     public bool IsActive { get; init; } = true;
@@ -25,11 +28,13 @@ public sealed record InstitutionResponse(Guid Id, string Name, string Slug, stri
 {
     public IReadOnlyCollection<CollegeResponse> Colleges { get; init; } = [];
     public IReadOnlyCollection<DepartmentResponse> Departments { get; init; } = [];
+    public SchoolStructureSettingsResponse StructureSettings { get; init; } = new(true, true, true, true);
 }
 public sealed record InstitutionAdminResponse(Guid Id, string Name, string Slug, string? Acronym, string? LogoUrl, bool IsActive, IReadOnlyCollection<FacultyResponse> Faculties)
 {
     public IReadOnlyCollection<CollegeResponse> Colleges { get; init; } = [];
     public IReadOnlyCollection<DepartmentResponse> Departments { get; init; } = [];
+    public SchoolStructureSettingsResponse StructureSettings { get; init; } = new(true, true, true, true);
 }
 public sealed record CreateAcademicCalendarRequest(
     Guid InstitutionId,
