@@ -48,6 +48,7 @@ public sealed record AdminSchoolDetailResponse(
 {
     public IReadOnlyCollection<CollegeResponse> Colleges { get; init; } = [];
     public IReadOnlyCollection<DepartmentResponse> Departments { get; init; } = [];
+    public SchoolStructureSettingsResponse StructureSettings { get; init; } = new(true, true, true, true);
 }
 
 public sealed record InstitutionStatsResponse(

@@ -10,6 +10,10 @@ public sealed class Institution : Entity
     public string? Acronym { get; set; }
     public string? LogoUrl { get; set; }
     public bool IsActive { get; set; } = true;
+    public bool UsesColleges { get; set; } = true;
+    public bool UsesFaculties { get; set; } = true;
+    public bool UsesDepartments { get; set; } = true;
+    public bool UsesAcademicLevels { get; set; } = true;
     public ICollection<Faculty> Faculties { get; set; } = [];
     public ICollection<College> Colleges { get; set; } = [];
     public ICollection<Department> Departments { get; set; } = [];

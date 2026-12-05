@@ -5,6 +5,9 @@ namespace CampusUpdate.Api.Contracts;
 
 public static class SchoolStructureResponses
 {
+    public static SchoolStructureSettingsResponse Settings(Institution school) => new(
+        school.UsesColleges, school.UsesFaculties, school.UsesDepartments, school.UsesAcademicLevels);
+
     public static IQueryable<Institution> WithStructure(this IQueryable<Institution> institutions) => institutions
         .Include(x => x.Colleges)
         .Include(x => x.Faculties).ThenInclude(x => x.Departments).ThenInclude(x => x.Programmes).ThenInclude(x => x.Levels)
@@ -13,10 +16,11 @@ public static class SchoolStructureResponses
 
     public static InstitutionResponse Public(Institution school) => new(
         school.Id, school.Name, school.Slug, school.Acronym, school.LogoUrl,
-        Faculties(school, activeOnly: true))
+        school.UsesFaculties ? Faculties(school, activeOnly: true, respectSettings: true) : [])
     {
-        Colleges = Colleges(school, activeOnly: true),
-        Departments = DirectDepartments(school, activeOnly: true)
+        Colleges = school.UsesColleges ? Colleges(school, activeOnly: true) : [],
+        Departments = school.UsesDepartments ? DirectDepartments(school, activeOnly: true, respectSettings: true) : [],
+        StructureSettings = Settings(school)
     };
 
     public static InstitutionAdminResponse Admin(Institution school) => new(
@@ -24,7 +28,8 @@ public static class SchoolStructureResponses
         school.IsActive, Faculties(school, activeOnly: false))
     {
         Colleges = Colleges(school, activeOnly: false),
-        Departments = DirectDepartments(school, activeOnly: false)
+        Departments = DirectDepartments(school, activeOnly: false),
+        StructureSettings = Settings(school)
     };
 
     public static CollegeResponse[] Colleges(Institution school, bool activeOnly) => school.Colleges
@@ -32,25 +37,28 @@ public static class SchoolStructureResponses
         .OrderBy(x => x.Name)
         .Select(x => new CollegeResponse(x.Id, x.Name, x.Code, x.IsActive)).ToArray();
 
-    public static FacultyResponse[] Faculties(Institution school, bool activeOnly) => school.Faculties
-        .Where(x => !activeOnly || (x.IsActive && (x.CollegeId == null || school.Colleges.Any(c => c.Id == x.CollegeId && c.IsActive))))
+    public static FacultyResponse[] Faculties(Institution school, bool activeOnly, bool respectSettings = false) => school.Faculties
+        .Where(x => !activeOnly || (x.IsActive && (respectSettings && !school.UsesColleges ||
+            x.CollegeId == null || school.Colleges.Any(c => c.Id == x.CollegeId && c.IsActive))))
         .OrderBy(x => x.Name)
         .Select(x => new FacultyResponse(x.Id, x.Name, x.Code,
-            x.Departments.Where(d => !activeOnly || d.IsActive).OrderBy(d => d.Name)
-                .Select(d => Department(d, activeOnly)).ToArray())
-        { IsActive = x.IsActive, CollegeId = x.CollegeId }).ToArray();
+            x.Departments.Where(d => (!respectSettings || school.UsesDepartments) && (!activeOnly || d.IsActive)).OrderBy(d => d.Name)
+                .Select(d => Department(d, activeOnly, respectSettings && !school.UsesAcademicLevels)).ToArray())
+        { IsActive = x.IsActive, CollegeId = respectSettings && !school.UsesColleges ? null : x.CollegeId }).ToArray();
 
-    public static DepartmentResponse[] DirectDepartments(Institution school, bool activeOnly) => school.Departments
-        .Where(x => x.FacultyId == null && (!activeOnly || x.IsActive))
-        .OrderBy(x => x.Name).Select(x => Department(x, activeOnly)).ToArray();
+    public static DepartmentResponse[] DirectDepartments(Institution school, bool activeOnly, bool respectSettings = false) => school.Departments
+        .Where(x => (x.FacultyId == null || (respectSettings && !school.UsesFaculties)) && (!activeOnly || x.IsActive))
+        .OrderBy(x => x.Name).Select(x => Department(x, activeOnly, respectSettings && !school.UsesAcademicLevels,
+            respectSettings && !school.UsesFaculties)).ToArray();
 
-    private static DepartmentResponse Department(Department department, bool activeOnly) => new(
+    private static DepartmentResponse Department(Department department, bool activeOnly, bool hideLevels = false,
+        bool hideFaculty = false) => new(
         department.Id, department.Name, department.Code,
         department.Programmes.Where(x => !activeOnly || x.IsActive).OrderBy(x => x.Name)
             .Select(x => new ProgrammeResponse(x.Id, x.Name, x.Code,
-                x.Levels.Where(level => !activeOnly || level.IsActive).OrderBy(level => level.SortOrder)
+                x.Levels.Where(level => !hideLevels && (!activeOnly || level.IsActive)).OrderBy(level => level.SortOrder)
                     .Select(level => new AcademicLevelResponse(level.Id, level.Name, level.SortOrder)
                     { IsActive = level.IsActive }).ToArray())
             { IsActive = x.IsActive }).ToArray())
-    { IsActive = department.IsActive, FacultyId = department.FacultyId };
+        { IsActive = department.IsActive, FacultyId = hideFaculty ? null : department.FacultyId };
 }
