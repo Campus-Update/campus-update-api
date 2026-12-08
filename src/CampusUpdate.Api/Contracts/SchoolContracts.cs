@@ -52,7 +52,9 @@ public sealed record AcademicCalendarResponse(
     string ImageUrl,
     DateTimeOffset PublishedAt,
     string Status = "Draft",
-    bool IsOfficial = true);
+    bool IsOfficial = true,
+    DateTimeOffset? CreatedAt = null,
+    DateTimeOffset? SubmittedAt = null);
 public sealed record RejectAcademicCalendarRequest(
     [Required, MaxLength(1000)] string Reason);
 

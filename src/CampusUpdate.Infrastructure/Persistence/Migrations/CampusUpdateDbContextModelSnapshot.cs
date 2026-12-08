@@ -75,6 +75,9 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("AcademicLevelId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("CollegeId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("ContentItemId")
                         .HasColumnType("uuid");
 
@@ -103,6 +106,8 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("AcademicLevelId");
 
+                    b.HasIndex("CollegeId");
+
                     b.HasIndex("DepartmentId");
 
                     b.HasIndex("FacultyId");
@@ -123,12 +128,26 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AdvertiserEmail")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<string>("AdvertiserPhone")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
                     b.Property<Guid>("AuthorId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Body")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("CampaignEndsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("CampaignStartsAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Category")
                         .HasColumnType("text");
@@ -490,6 +509,9 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<DateTimeOffset?>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(250)
@@ -499,6 +521,8 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SubmittedAt");
 
                     b.HasIndex("InstitutionId", "IsOfficial", "PublishedAt");
 
@@ -666,11 +690,23 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.Property<string>("Acronym")
                         .HasColumnType("text");
 
+                    b.Property<string>("ContactEmail")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<string>("ContactPhone")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("LogoUrl")
                         .HasColumnType("text");
@@ -679,6 +715,18 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("RolloutScope")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("SchoolType")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("Slug")
                         .IsRequired()
@@ -816,6 +864,9 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("AcademicLevelId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("CollegeId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -855,6 +906,9 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsSuspended")
                         .HasColumnType("boolean");
 
                     b.Property<string>("LastName")
@@ -900,12 +954,21 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.Property<int>("Role")
                         .HasColumnType("integer");
 
+                    b.Property<DateTimeOffset?>("SuspendedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SuspensionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 
                     b.HasIndex("AcademicLevelId");
+
+                    b.HasIndex("CollegeId");
 
                     b.HasIndex("DepartmentId");
 
@@ -1034,6 +1097,11 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                         .HasForeignKey("AcademicLevelId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("CampusUpdate.Domain.Schools.College", "College")
+                        .WithMany()
+                        .HasForeignKey("CollegeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("CampusUpdate.Domain.Content.ContentItem", "ContentItem")
                         .WithMany("Audiences")
                         .HasForeignKey("ContentItemId")
@@ -1062,6 +1130,8 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("AcademicLevel");
+
+                    b.Navigation("College");
 
                     b.Navigation("ContentItem");
 
@@ -1213,6 +1283,11 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                         .HasForeignKey("AcademicLevelId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("CampusUpdate.Domain.Schools.College", "College")
+                        .WithMany()
+                        .HasForeignKey("CollegeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("CampusUpdate.Domain.Schools.Department", "Department")
                         .WithMany()
                         .HasForeignKey("DepartmentId")
@@ -1275,6 +1350,8 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
 
                     b.Navigation("AdminPermissions")
                         .IsRequired();
+
+                    b.Navigation("College");
 
                     b.Navigation("Department");
 

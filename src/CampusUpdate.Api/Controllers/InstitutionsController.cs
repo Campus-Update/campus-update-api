@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CampusUpdate.Api.Controllers;
 
 [ApiController]
-[Authorize(Roles = "LeadSchoolAdmin,FacultyAdmin,DepartmentAdmin,CourseRep,SuperAdmin")]
+[Authorize(Roles = "LeadSchoolAdmin,CollegeAdmin,FacultyAdmin,DepartmentAdmin,SuperAdmin")]
 [Route("api/v1/institutions")]
 public sealed class InstitutionsController(CampusUpdateDbContext db) : ControllerBase
 {
@@ -33,7 +33,7 @@ public sealed class InstitutionsController(CampusUpdateDbContext db) : Controlle
 
         var institutions = await query.OrderBy(institution => institution.Name)
             .ToListAsync(cancellationToken);
-        return Ok(institutions.Select(SchoolStructureResponses.Admin).ToArray());
+        return Ok(institutions.Select(institution => ScopedResponse(institution, user)).ToArray());
     }
 
     [HttpGet("{id:guid}")]
@@ -47,7 +47,35 @@ public sealed class InstitutionsController(CampusUpdateDbContext db) : Controlle
         if (institution is null ||
             (user.Role != UserRole.SuperAdmin && institution.Id != user.InstitutionId))
             return NotFound();
-        return Ok(SchoolStructureResponses.Admin(institution));
+        return Ok(ScopedResponse(institution, user));
+    }
+
+    private static InstitutionAdminResponse ScopedResponse(Institution institution, AppUser user)
+    {
+        var response = SchoolStructureResponses.Admin(institution);
+        if (user.Role is UserRole.SuperAdmin or UserRole.LeadSchoolAdmin) return response;
+
+        var faculties = response.Faculties.Where(faculty => user.Role switch
+        {
+            UserRole.CollegeAdmin => user.CollegeId != null && faculty.CollegeId == user.CollegeId,
+            UserRole.FacultyAdmin => user.FacultyId != null && faculty.Id == user.FacultyId,
+            UserRole.DepartmentAdmin => user.FacultyId != null && faculty.Id == user.FacultyId,
+            _ => false
+        }).ToArray();
+        if (user.Role == UserRole.DepartmentAdmin)
+            faculties = faculties.Select(faculty => faculty with
+            {
+                Departments = faculty.Departments.Where(department => department.Id == user.DepartmentId).ToArray()
+            }).ToArray();
+        var collegeIds = faculties.Where(faculty => faculty.CollegeId != null)
+            .Select(faculty => faculty.CollegeId).ToHashSet();
+        return response with
+        {
+            Faculties = faculties,
+            Colleges = response.Colleges.Where(college => collegeIds.Contains(college.Id)).ToArray(),
+            Departments = response.Departments.Where(department => user.Role == UserRole.DepartmentAdmin &&
+                department.Id == user.DepartmentId).ToArray()
+        };
     }
 
     private IQueryable<Institution> InstitutionGraph() => db.Institutions.AsNoTracking().WithStructure();

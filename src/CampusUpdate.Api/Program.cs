@@ -44,7 +44,7 @@ builder.Services.AddOpenApi(options => options.AddSchemaTransformer((schema, con
     {
         schema.Type = JsonSchemaType.String;
         schema.Enum = Enum.GetNames<UserRole>().Select(name => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(name)!).ToList();
-        schema.Description = "Send role names as strings; the corresponding numeric codes are also accepted for backward compatibility. Responses serialize names. Stable numeric values: Student=0, Staff=1, SuperAdmin=3, LeadSchoolAdmin=4, FacultyAdmin=7, DepartmentAdmin=8, CourseRep=9. Values 2, 5, and 6 are retired and reserved.";
+        schema.Description = "Send role names as strings; numeric codes remain accepted for backward compatibility. Stable values: Student=0, Staff=1, SuperAdmin=3, LeadSchoolAdmin=4, FacultyAdmin=7, DepartmentAdmin=8, CollegeAdmin=10. Values 2, 5, 6, and 9 remain reserved.";
     }
     return Task.CompletedTask;
 }));
@@ -104,7 +104,9 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
                 var db = context.HttpContext.RequestServices.GetRequiredService<CampusUpdateDbContext>();
                 var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id,
                     context.HttpContext.RequestAborted);
-                if (user is null || !user.IsActive ||
+                if (user is null || !user.IsActive || user.IsSuspended ||
+                    !await db.Institutions.AsNoTracking().AnyAsync(x => x.Id == user.InstitutionId && x.IsActive,
+                        context.HttpContext.RequestAborted) ||
                     context.Principal?.FindFirstValue(ClaimTypes.Role) != user.Role.ToString() ||
                     context.Principal?.FindFirstValue("institution_id") != user.InstitutionId.ToString())
                     context.Fail("This session is no longer valid.");

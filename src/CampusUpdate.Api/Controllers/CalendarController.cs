@@ -37,7 +37,7 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
                 x.ImageUrl,
                 x.PublishedAt,
                 x.Status.ToString(),
-                x.IsOfficial))
+                x.IsOfficial, x.CreatedAt, x.SubmittedAt))
             .FirstOrDefaultAsync(cancellationToken);
 
         if (calendar is null) return NotFound(new ProblemDetails { Title = "No active academic calendar is available.", Detail = "Your institution has not published an academic calendar yet." });
@@ -119,7 +119,7 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
             calendar.ImageUrl,
             calendar.PublishedAt,
             calendar.Status.ToString(),
-            calendar.IsOfficial);
+            calendar.IsOfficial, calendar.CreatedAt, calendar.SubmittedAt);
         return Created("/api/v1/calendar/latest", response);
     }
 
@@ -261,13 +261,14 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
         if (user is null) return Unauthorized();
         var calendar = await db.AcademicCalendars.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (calendar is null) return NotFound();
-        if (calendar.InstitutionId != user.InstitutionId) return Forbid();
+        if (user.Role != UserRole.SuperAdmin && calendar.InstitutionId != user.InstitutionId) return Forbid();
         if (calendar.Status != AcademicCalendarStatus.Draft)
             return Conflict(new ProblemDetails { Title = "Only calendar drafts can be submitted for approval." });
         if (string.IsNullOrWhiteSpace(calendar.ImageUrl))
             return BadRequest(new ProblemDetails { Title = "Add a calendar image before submitting it." });
 
         calendar.Status = AcademicCalendarStatus.PendingApproval;
+        calendar.SubmittedAt = DateTimeOffset.UtcNow;
         calendar.IsOfficial = false;
         db.AuditLogs.Add(new AuditLog
         {
@@ -419,7 +420,8 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
 
     private static AcademicCalendarResponse ToResponse(AcademicCalendar calendar, string? imageUrl = null) =>
         new(calendar.Id, calendar.InstitutionId, calendar.Title, calendar.AcademicSession,
-            imageUrl ?? calendar.ImageUrl, calendar.PublishedAt, calendar.Status.ToString(), calendar.IsOfficial);
+            imageUrl ?? calendar.ImageUrl, calendar.PublishedAt, calendar.Status.ToString(), calendar.IsOfficial,
+            calendar.CreatedAt, calendar.SubmittedAt);
 
     private async Task<AcademicCalendarResponse> ToSignedResponse(AcademicCalendar calendar, CancellationToken cancellationToken)
     {

@@ -7,9 +7,55 @@ public sealed record CreateSchoolRequest(
     [Required, MaxLength(200)] string Name,
     [Required, MaxLength(120), RegularExpression("^[a-z0-9]+(?:-[a-z0-9]+)*$")] string Slug,
     [Required, MaxLength(100)] string State,
-    bool IsActive = true);
+    bool IsActive = true)
+{
+    [MaxLength(30)] public string? Acronym { get; init; }
+    [MaxLength(100)] public string? SchoolType { get; init; }
+    [MaxLength(200)] public string? Location { get; init; }
+    [EmailAddress, MaxLength(320)] public string? ContactEmail { get; init; }
+    [Phone, MaxLength(50)] public string? ContactPhone { get; init; }
+    [MaxLength(100)] public string? RolloutScope { get; init; }
+    [MaxLength(2000)] public string? Notes { get; init; }
+}
 
-public sealed record AdminSchoolResponse(Guid Id, string Name, string Slug, string? State, bool IsActive);
+public sealed record AdminSchoolResponse(Guid Id, string Name, string Slug, string? State, bool IsActive)
+{
+    public string? Acronym { get; init; }
+    public string? SchoolType { get; init; }
+    public string? Location { get; init; }
+    public string? ContactEmail { get; init; }
+    public string? ContactPhone { get; init; }
+    public string? RolloutScope { get; init; }
+    public string? Notes { get; init; }
+    public DateTimeOffset? CreatedAt { get; init; }
+}
+public sealed record UpdateSchoolRequest(
+    [Required, MaxLength(200)] string Name,
+    [Required, MaxLength(120), RegularExpression("^[a-z0-9]+(?:-[a-z0-9]+)*$")] string Slug,
+    [Required, MaxLength(100)] string State,
+    [MaxLength(30)] string? Acronym,
+    [MaxLength(2048)] string? LogoUrl)
+{
+    [MaxLength(100)] public string? SchoolType { get; init; }
+    [MaxLength(200)] public string? Location { get; init; }
+    [EmailAddress, MaxLength(320)] public string? ContactEmail { get; init; }
+    [Phone, MaxLength(50)] public string? ContactPhone { get; init; }
+    [MaxLength(100)] public string? RolloutScope { get; init; }
+    [MaxLength(2000)] public string? Notes { get; init; }
+}
+public sealed record PatchSchoolRequest(
+    [MaxLength(200)] string? Name,
+    [MaxLength(120)] string? Slug,
+    [MaxLength(100)] string? State,
+    [MaxLength(30)] string? Acronym,
+    [MaxLength(100)] string? SchoolType,
+    [MaxLength(200)] string? Location,
+    [EmailAddress, MaxLength(320)] string? ContactEmail,
+    [Phone, MaxLength(50)] string? ContactPhone,
+    [MaxLength(100)] string? RolloutScope,
+    [MaxLength(2000)] string? Notes,
+    bool? IsActive);
+public sealed record UpdateSchoolStatusRequest(bool IsActive);
 
 public sealed record AdminSchoolListItemResponse(
     Guid Id,
@@ -49,6 +95,13 @@ public sealed record AdminSchoolDetailResponse(
     public IReadOnlyCollection<CollegeResponse> Colleges { get; init; } = [];
     public IReadOnlyCollection<DepartmentResponse> Departments { get; init; } = [];
     public SchoolStructureSettingsResponse StructureSettings { get; init; } = new(true, true, true, true);
+    public string? SchoolType { get; init; }
+    public string? Location { get; init; }
+    public string? ContactEmail { get; init; }
+    public string? ContactPhone { get; init; }
+    public string? RolloutScope { get; init; }
+    public string? Notes { get; init; }
+    public DateTimeOffset? CreatedAt { get; init; }
 }
 
 public sealed record InstitutionStatsResponse(
@@ -120,7 +173,8 @@ public sealed record CreateInstitutionAdministratorRequest(
     Guid? DepartmentId = null,
     AdminPermissionsRequest? Permissions = null,
     Guid? ProgrammeId = null,
-    Guid? AcademicLevelId = null);
+    Guid? AcademicLevelId = null,
+    Guid? CollegeId = null);
 
 public sealed record AdminPermissionsRequest(
     bool CanCreate = true,
@@ -144,18 +198,23 @@ public sealed record InstitutionAdministratorResponse(
     Guid? DepartmentId,
     AdminPermissionsRequest Permissions,
     Guid? ProgrammeId = null,
-    Guid? AcademicLevelId = null);
+    Guid? AcademicLevelId = null,
+    Guid? CollegeId = null,
+    DateTimeOffset? CreatedAt = null,
+    DateTimeOffset? LastActiveAt = null);
 
 public sealed record UpdateInstitutionAdministratorRequest(
-    UserRole Role,
-    bool IsActive,
+    UserRole? Role = null,
+    bool? IsActive = null,
     Guid? FacultyId = null,
     Guid? DepartmentId = null,
     AdminPermissionsRequest? Permissions = null,
     Guid? ProgrammeId = null,
-    Guid? AcademicLevelId = null);
+    Guid? AcademicLevelId = null,
+    Guid? CollegeId = null);
 
 public sealed record UpdateAdminUserRequest(UserRole Role, bool IsActive);
+public sealed record SuspendAdminUserRequest(bool IsSuspended, [MaxLength(1000)] string? Reason);
 public sealed record ReplaceAdminUserRequest(
     [Required, EmailAddress, MaxLength(320)] string Email,
     [Required, MaxLength(100)] string FirstName,
@@ -165,7 +224,10 @@ public sealed record ReplaceAdminUserRequest(
     bool IsActive);
 public sealed record AdminUserResponse(
     Guid Id, string Email, UserRole Role, Guid InstitutionId, bool IsActive,
-    string FirstName, string LastName);
+    string FirstName, string LastName,
+    bool IsSuspended = false,
+    string? SuspensionReason = null,
+    DateTimeOffset? SuspendedAt = null);
 
 public sealed record AdminUserListItemResponse(
     Guid Id,
@@ -177,7 +239,10 @@ public sealed record AdminUserListItemResponse(
     string InstitutionName,
     bool IsActive,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? LastActiveAt);
+    DateTimeOffset? LastActiveAt,
+    bool IsSuspended = false,
+    string? SuspensionReason = null,
+    DateTimeOffset? SuspendedAt = null);
 
 public sealed record AdminUserPageResponse(
     int Page,

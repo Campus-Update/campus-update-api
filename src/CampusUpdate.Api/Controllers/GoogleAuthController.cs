@@ -52,7 +52,7 @@ public sealed class GoogleAuthController(
         else
         {
             if (user.GoogleSubject is null) user.GoogleSubject = payload.Subject;
-            if (!user.IsActive) return Unauthorized(new ProblemDetails { Title = "This account is inactive." });
+            if (!user.IsActive || user.IsSuspended) return Unauthorized(new ProblemDetails { Title = "This account is inactive or suspended." });
         }
         var pair = tokenService.Create(user);
         db.UserActivities.Add(new UserActivity { UserId = user.Id, InstitutionId = user.InstitutionId, ActivityType = isNew ? "registration" : "login", OccurredAt = DateTimeOffset.UtcNow });

@@ -11,10 +11,10 @@ public enum UserRole
     // stable values while the migration upgrades existing account rows.
     SuperAdmin = 3,
     LeadSchoolAdmin = 4,
-    // Numeric values 2, 5, and 6 are retired and remain reserved.
+    // Numeric values 2, 5, 6, and 9 are retired and remain reserved.
     FacultyAdmin = 7,
     DepartmentAdmin = 8,
-    CourseRep = 9
+    CollegeAdmin = 10
 }
 
 public enum NotificationSummaryCadence
@@ -36,6 +36,9 @@ public sealed class AppUser : Entity
     public string? MatriculationOrStaffNumber { get; set; }
     public string? ProfileImageKey { get; set; }
     public bool IsActive { get; set; } = true;
+    public bool IsSuspended { get; set; }
+    public string? SuspensionReason { get; set; }
+    public DateTimeOffset? SuspendedAt { get; set; }
     public bool MustChangePassword { get; set; }
     public bool EmailVerified { get; set; }
     public string? EmailVerificationCodeHash { get; set; }
@@ -47,6 +50,8 @@ public sealed class AppUser : Entity
     public int PasswordResetAttempts { get; set; }
     public Guid InstitutionId { get; set; }
     public Institution Institution { get; set; } = null!;
+    public Guid? CollegeId { get; set; }
+    public College? College { get; set; }
     public Guid? FacultyId { get; set; }
     public Faculty? Faculty { get; set; }
     public Guid? DepartmentId { get; set; }

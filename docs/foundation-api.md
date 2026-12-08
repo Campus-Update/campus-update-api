@@ -1,6 +1,8 @@
 # Foundation API additions
 
-All HTTP routes use `/api/v1`. `UserRole` keeps its stable numeric values: `Student=0`, `Staff=1`, `SuperAdmin=3`, `LeadSchoolAdmin=4`, `FacultyAdmin=7`, `DepartmentAdmin=8`, and `CourseRep=9`; 2, 5, and 6 are retired/reserved. JSON accepts the role names (preferred) and numeric values; responses serialize role names so existing mobile clients remain compatible. OpenAPI lists the string names and documents the numeric mapping.
+For the current production contract, including CollegeAdmin, retired CourseRep, content JSON/PATCH routes, suspension, and school updates, see [production-api-contract.md](production-api-contract.md). Some historical examples below describe earlier releases.
+
+All HTTP routes use `/api/v1`. Current `UserRole` values are `Student=0`, `Staff=1`, `SuperAdmin=3`, `LeadSchoolAdmin=4`, `FacultyAdmin=7`, `DepartmentAdmin=8`, and `CollegeAdmin=10`; 2, 5, 6, and 9 are retired/reserved. JSON accepts role names and numeric values; responses serialize role names.
 
 `GET /auth/profile` includes the caller's `permissions` (`canCreate`, `canEdit`, `canPublish`, `canManage`, `canPublishInstitutionWide`, `canPublishUrgent`, `canBroadcastEmergency`) and `mustChangePassword`. Login and token refresh also return `mustChangePassword`. Student and Staff receive false permission flags. Scoped admin flags reflect the saved grants; LeadSchoolAdmin and SuperAdmin receive their effective platform/institution permissions.
 

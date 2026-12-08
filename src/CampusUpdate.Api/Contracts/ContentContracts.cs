@@ -10,7 +10,8 @@ public sealed record AudienceRequest(
     Guid? DepartmentId,
     Guid? ProgrammeId,
     Guid? AcademicLevelId,
-    TargetAudience TargetAudience = TargetAudience.All);
+    TargetAudience TargetAudience = TargetAudience.All,
+    Guid? CollegeId = null);
 
 public sealed record CreateContentRequest(
     [Required, MaxLength(250)] string Title,
@@ -27,7 +28,15 @@ public sealed record CreateContentRequest(
     string? SponsorName,
     string? TargetUrl,
     IReadOnlyCollection<AudienceRequest> Audiences,
-    [MaxLength(100)] string? Category = null);
+    [MaxLength(100)] string? Category = null)
+{
+    [EmailAddress, MaxLength(320)] public string? AdvertiserEmail { get; init; }
+    [Phone, MaxLength(50)] public string? AdvertiserPhone { get; init; }
+    public DateTimeOffset? CampaignStartsAt { get; init; }
+    public DateTimeOffset? CampaignEndsAt { get; init; }
+    public DateTimeOffset? StartsAt { get; init; }
+    public string? Venue { get; init; }
+}
 
 /// <summary>Multipart request for creating content and uploading its cover image in one call.</summary>
 public sealed class CreateContentWithImageRequest
@@ -47,6 +56,10 @@ public sealed class CreateContentWithImageRequest
     public string? TargetUrl { get; set; }
     [Required] public string AudiencesJson { get; set; } = "";
     [MaxLength(100)] public string? Category { get; set; }
+    [EmailAddress, MaxLength(320)] public string? AdvertiserEmail { get; set; }
+    [Phone, MaxLength(50)] public string? AdvertiserPhone { get; set; }
+    public DateTimeOffset? CampaignStartsAt { get; set; }
+    public DateTimeOffset? CampaignEndsAt { get; set; }
     [Required] public IFormFile Image { get; set; } = null!;
 }
 
@@ -63,7 +76,15 @@ public sealed record UpdateContentRequest(
     string? SponsorName,
     string? TargetUrl,
     IReadOnlyCollection<AudienceRequest> Audiences,
-    [MaxLength(100)] string? Category = null);
+    [MaxLength(100)] string? Category = null)
+{
+    [EmailAddress, MaxLength(320)] public string? AdvertiserEmail { get; init; }
+    [Phone, MaxLength(50)] public string? AdvertiserPhone { get; init; }
+    public DateTimeOffset? CampaignStartsAt { get; init; }
+    public DateTimeOffset? CampaignEndsAt { get; init; }
+    public DateTimeOffset? StartsAt { get; init; }
+    public string? Venue { get; init; }
+}
 
 public sealed record ChangeContentStatusRequest(ContentStatus Status);
 
@@ -95,7 +116,13 @@ public sealed record ContentResponse(
     DateTimeOffset? CreatedAt = null,
     DateTimeOffset? UpdatedAt = null,
     string? ImageUrl = null,
-    bool IsEmergencyAlert = false)
+    bool IsEmergencyAlert = false,
+    string? AdvertiserEmail = null,
+    string? AdvertiserPhone = null,
+    DateTimeOffset? CampaignStartsAt = null,
+    DateTimeOffset? CampaignEndsAt = null)
 {
     public IReadOnlyCollection<AudienceRequest> Audiences { get; init; } = [];
+    public DateTimeOffset? StartsAt => EventStartsAt;
+    public string? Venue => EventLocation;
 }

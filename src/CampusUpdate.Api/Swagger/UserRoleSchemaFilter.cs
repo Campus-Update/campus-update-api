@@ -14,6 +14,6 @@ public sealed class UserRoleSchemaFilter : ISchemaFilter
 
         schema.Type = JsonSchemaType.String;
         schema.Enum = Enum.GetNames<UserRole>().Select(name => (JsonNode)JsonValue.Create(name)!).ToList();
-        schema.Description = "Send role names as strings; the corresponding numeric codes are also accepted for backward compatibility. Responses serialize names. Stable numeric values: Student=0, Staff=1, SuperAdmin=3, LeadSchoolAdmin=4, FacultyAdmin=7, DepartmentAdmin=8, CourseRep=9. Values 2, 5, and 6 are retired and reserved.";
+        schema.Description = "Send role names as strings; the corresponding numeric codes are also accepted for backward compatibility. Responses serialize names. Stable numeric values: Student=0, Staff=1, SuperAdmin=3, LeadSchoolAdmin=4, FacultyAdmin=7, DepartmentAdmin=8, CollegeAdmin=10. Values 2, 5, 6, and 9 are retired and reserved.";
     }
 }

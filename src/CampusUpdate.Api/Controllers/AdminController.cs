@@ -100,7 +100,8 @@ public sealed class AdminController(
                 db.Users.Count(u => u.InstitutionId == x.Id && u.Role == UserRole.Staff),
                 db.Users.Count(u => u.InstitutionId == x.Id &&
                     (u.Role == UserRole.LeadSchoolAdmin ||
-                     u.Role == UserRole.FacultyAdmin || u.Role == UserRole.DepartmentAdmin || u.Role == UserRole.CourseRep)),
+                     u.Role == UserRole.CollegeAdmin || u.Role == UserRole.FacultyAdmin ||
+                     u.Role == UserRole.DepartmentAdmin)),
                 db.ContentItems.Count(c => c.Status == ContentStatus.Published &&
                     c.Audiences.Any(a => a.InstitutionId == x.Id)),
                 db.UserActivities.Where(a => a.InstitutionId == x.Id && a.UserId != null && a.OccurredAt >= activeSince)
@@ -122,7 +123,8 @@ public sealed class AdminController(
         var staffCount = await db.Users.CountAsync(x => x.InstitutionId == id && x.Role == UserRole.Staff, cancellationToken);
         var adminCount = await db.Users.CountAsync(x => x.InstitutionId == id &&
             (x.Role == UserRole.LeadSchoolAdmin ||
-             x.Role == UserRole.FacultyAdmin || x.Role == UserRole.DepartmentAdmin || x.Role == UserRole.CourseRep), cancellationToken);
+             x.Role == UserRole.CollegeAdmin || x.Role == UserRole.FacultyAdmin ||
+             x.Role == UserRole.DepartmentAdmin), cancellationToken);
         var liveContentCount = await db.ContentItems.CountAsync(x => x.Status == ContentStatus.Published &&
             x.Audiences.Any(a => a.InstitutionId == id), cancellationToken);
         var faculties = SchoolStructureResponses.Faculties(school, activeOnly: false);
@@ -132,7 +134,14 @@ public sealed class AdminController(
         {
             Colleges = SchoolStructureResponses.Colleges(school, activeOnly: false),
             Departments = SchoolStructureResponses.DirectDepartments(school, activeOnly: false),
-            StructureSettings = SchoolStructureResponses.Settings(school)
+            StructureSettings = SchoolStructureResponses.Settings(school),
+            SchoolType = school.SchoolType,
+            Location = school.Location,
+            ContactEmail = school.ContactEmail,
+            ContactPhone = school.ContactPhone,
+            RolloutScope = school.RolloutScope,
+            Notes = school.Notes,
+            CreatedAt = school.CreatedAt
         });
     }
 
@@ -171,6 +180,9 @@ public sealed class AdminController(
                 x.InstitutionId,
                 InstitutionName = x.Institution.Name,
                 x.IsActive,
+                x.IsSuspended,
+                x.SuspensionReason,
+                x.SuspendedAt,
                 x.CreatedAt,
                 LastActivityAt = db.UserActivities.Where(a => a.UserId == x.Id)
                     .Select(a => (DateTimeOffset?)a.OccurredAt).Max(),
@@ -179,7 +191,8 @@ public sealed class AdminController(
             }).ToListAsync(cancellationToken);
         var items = rows.Select(x => new AdminUserListItemResponse(x.Id, x.Email, x.FirstName, x.LastName,
             x.Role, x.InstitutionId, x.InstitutionName, x.IsActive, x.CreatedAt,
-            Max(x.LastActivityAt, x.LastContentViewAt))).ToArray();
+            Max(x.LastActivityAt, x.LastContentViewAt), x.IsSuspended, x.SuspensionReason,
+            x.SuspendedAt)).ToArray();
         return Ok(new AdminUserPageResponse(page, pageSize, totalCount, items));
     }
 
@@ -267,13 +280,96 @@ public sealed class AdminController(
             Name = request.Name.Trim(),
             Slug = request.Slug,
             State = request.State.Trim(),
+            Acronym = request.Acronym?.Trim(),
+            SchoolType = request.SchoolType?.Trim(),
+            Location = request.Location?.Trim(),
+            ContactEmail = request.ContactEmail?.Trim(),
+            ContactPhone = request.ContactPhone?.Trim(),
+            RolloutScope = request.RolloutScope?.Trim(),
+            Notes = request.Notes?.Trim(),
             IsActive = request.IsActive
         };
         db.Institutions.Add(school);
         Audit("SchoolCreated", school.Id, school.Id, new { school.Name, school.Slug, school.State, school.IsActive });
         await db.SaveChangesAsync(cancellationToken);
-        return StatusCode(StatusCodes.Status201Created,
-            new AdminSchoolResponse(school.Id, school.Name, school.Slug, school.State, school.IsActive));
+        return StatusCode(StatusCodes.Status201Created, ToSchoolResponse(school));
+    }
+
+    [HttpPut("schools/{id:guid}")]
+    public async Task<ActionResult<AdminSchoolResponse>> UpdateSchool(
+        Guid id, UpdateSchoolRequest request, CancellationToken cancellationToken)
+    {
+        var school = await db.Institutions.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (school is null) return NotFound();
+        if (await db.Institutions.AnyAsync(x => x.Id != id && x.Slug == request.Slug, cancellationToken))
+            return Conflict(new ProblemDetails { Title = "A school with this slug already exists." });
+        var previous = new { school.Name, school.Slug, school.State, school.Acronym, school.LogoUrl };
+        school.Name = request.Name.Trim();
+        school.Slug = request.Slug.Trim();
+        school.State = request.State.Trim();
+        school.Acronym = request.Acronym?.Trim();
+        school.LogoUrl = request.LogoUrl?.Trim();
+        school.SchoolType = request.SchoolType?.Trim();
+        school.Location = request.Location?.Trim();
+        school.ContactEmail = request.ContactEmail?.Trim();
+        school.ContactPhone = request.ContactPhone?.Trim();
+        school.RolloutScope = request.RolloutScope?.Trim();
+        school.Notes = request.Notes?.Trim();
+        Audit("SchoolUpdated", id, id, new { previous, current = new { school.Name, school.Slug, school.State, school.Acronym, school.LogoUrl } });
+        await db.SaveChangesAsync(cancellationToken);
+        return Ok(ToSchoolResponse(school));
+    }
+
+    [HttpPatch("schools/{id:guid}")]
+    public async Task<ActionResult<AdminSchoolResponse>> PatchSchool(
+        Guid id, PatchSchoolRequest request, CancellationToken cancellationToken)
+    {
+        var school = await db.Institutions.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (school is null) return NotFound();
+        if (request.Slug is not null && !System.Text.RegularExpressions.Regex.IsMatch(request.Slug,
+                "^[a-z0-9]+(?:-[a-z0-9]+)*$"))
+            return BadRequest(new ProblemDetails { Title = "Slug must contain lowercase letters, numbers, and single hyphens." });
+        if (request.Slug is not null && await db.Institutions.AnyAsync(
+                x => x.Id != id && x.Slug == request.Slug, cancellationToken))
+            return Conflict(new ProblemDetails { Title = "A school with this slug already exists." });
+        if (request.Name is not null) school.Name = request.Name.Trim();
+        if (request.Slug is not null) school.Slug = request.Slug.Trim();
+        if (request.State is not null) school.State = request.State.Trim();
+        if (request.Acronym is not null) school.Acronym = request.Acronym.Trim();
+        if (request.SchoolType is not null) school.SchoolType = request.SchoolType.Trim();
+        if (request.Location is not null) school.Location = request.Location.Trim();
+        if (request.ContactEmail is not null) school.ContactEmail = request.ContactEmail.Trim();
+        if (request.ContactPhone is not null) school.ContactPhone = request.ContactPhone.Trim();
+        if (request.RolloutScope is not null) school.RolloutScope = request.RolloutScope.Trim();
+        if (request.Notes is not null) school.Notes = request.Notes.Trim();
+        if (request.IsActive.HasValue) school.IsActive = request.IsActive.Value;
+        Audit("SchoolUpdated", id, id, new { school.Name, school.Slug, school.Acronym, school.IsActive });
+        await db.SaveChangesAsync(cancellationToken);
+        return Ok(ToSchoolResponse(school));
+    }
+
+    [HttpDelete("schools/{id:guid}")]
+    public async Task<IActionResult> ArchiveSchool(Guid id, CancellationToken cancellationToken)
+    {
+        var school = await db.Institutions.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (school is null) return NotFound();
+        school.IsActive = false;
+        Audit("SchoolArchived", id, id, new { school.Name, school.Slug });
+        await db.SaveChangesAsync(cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPatch("schools/{id:guid}/status")]
+    public async Task<ActionResult<AdminSchoolResponse>> UpdateSchoolStatus(
+        Guid id, UpdateSchoolStatusRequest request, CancellationToken cancellationToken)
+    {
+        var school = await db.Institutions.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (school is null) return NotFound();
+        var previousActive = school.IsActive;
+        school.IsActive = request.IsActive;
+        Audit("SchoolStatusUpdated", id, id, new { previousActive, school.IsActive });
+        await db.SaveChangesAsync(cancellationToken);
+        return Ok(ToSchoolResponse(school));
     }
 
     [HttpPost("users")]
@@ -330,7 +426,7 @@ public sealed class AdminController(
         var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (user is null)
             return NotFound();
-        if (user.Role == UserRole.SuperAdmin)
+        if (user.Role is not (UserRole.Student or UserRole.Staff))
             return Forbid();
         var previousRole = user.Role;
         var previousActive = user.IsActive;
@@ -344,30 +440,48 @@ public sealed class AdminController(
         return Ok(ToResponse(user));
     }
 
+    [HttpPatch("users/{id:guid}/suspension")]
+    public async Task<ActionResult<AdminUserResponse>> UpdateUserSuspension(
+        Guid id, SuspendAdminUserRequest request, CancellationToken cancellationToken)
+    {
+        var actorId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        if (id == actorId) return Forbid();
+        var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (user is null) return NotFound();
+        if (user.Role == UserRole.SuperAdmin) return Forbid();
+        if (request.IsSuspended && string.IsNullOrWhiteSpace(request.Reason))
+            return BadRequest(new ProblemDetails { Title = "A suspension reason is required." });
+        var previous = new { user.IsSuspended, user.SuspensionReason, user.SuspendedAt };
+        user.IsSuspended = request.IsSuspended;
+        user.SuspensionReason = request.IsSuspended ? request.Reason!.Trim() : null;
+        user.SuspendedAt = request.IsSuspended ? DateTimeOffset.UtcNow : null;
+        user.RefreshTokenHash = null;
+        user.RefreshTokenExpiresAt = null;
+        Audit("UserSuspensionUpdated", id, user.InstitutionId,
+            new { previous, current = new { user.IsSuspended, user.SuspensionReason, user.SuspendedAt } });
+        await db.SaveChangesAsync(cancellationToken);
+        return Ok(ToResponse(user));
+    }
+
     [HttpPut("users/{id:guid}")]
     public async Task<ActionResult<AdminUserResponse>> ReplaceUser(
         Guid id, ReplaceAdminUserRequest request, CancellationToken cancellationToken)
     {
-        if (request.Role is not (UserRole.Student or UserRole.Staff or UserRole.LeadSchoolAdmin))
-            return BadRequest(new ProblemDetails { Title = "Assign scoped sub-admin roles through /api/v1/admin/administrators." });
+        if (request.Role is not (UserRole.Student or UserRole.Staff))
+            return BadRequest(new ProblemDetails { Title = "This endpoint only replaces Student or Staff users." });
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.FirstName) ||
             string.IsNullOrWhiteSpace(request.LastName))
             return BadRequest(new ProblemDetails { Title = "Email, first name and last name are required." });
 
         var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (user is null) return NotFound();
-        if (user.Role == UserRole.SuperAdmin) return Forbid();
+        if (user.Role is not (UserRole.Student or UserRole.Staff)) return Forbid();
         if (!await db.Institutions.AnyAsync(x => x.Id == request.InstitutionId && x.IsActive, cancellationToken))
             return BadRequest(new ProblemDetails { Title = "An active institution is required." });
 
         var email = request.Email.Trim().ToLowerInvariant();
         if (await db.Users.AnyAsync(x => x.Id != id && x.Email == email, cancellationToken))
             return Conflict(new ProblemDetails { Title = "An account with this email already exists." });
-        if (request.Role == UserRole.LeadSchoolAdmin && await db.Users.AnyAsync(
-                x => x.Id != id && x.InstitutionId == request.InstitutionId && x.Role == UserRole.LeadSchoolAdmin,
-                cancellationToken))
-            return Conflict(new ProblemDetails { Title = "This institution already has a LeadSchoolAdmin." });
-
         var previous = new { user.Email, user.FirstName, user.LastName, user.InstitutionId, user.Role, user.IsActive };
         if (user.InstitutionId != request.InstitutionId)
         {
@@ -399,7 +513,21 @@ public sealed class AdminController(
     }
 
     private static AdminUserResponse ToResponse(AppUser user) => new(
-        user.Id, user.Email, user.Role, user.InstitutionId, user.IsActive, user.FirstName, user.LastName);
+        user.Id, user.Email, user.Role, user.InstitutionId, user.IsActive, user.FirstName, user.LastName,
+        user.IsSuspended, user.SuspensionReason, user.SuspendedAt);
+
+    private static AdminSchoolResponse ToSchoolResponse(Institution school) => new(
+        school.Id, school.Name, school.Slug, school.State, school.IsActive)
+    {
+        Acronym = school.Acronym,
+        SchoolType = school.SchoolType,
+        Location = school.Location,
+        ContactEmail = school.ContactEmail,
+        ContactPhone = school.ContactPhone,
+        RolloutScope = school.RolloutScope,
+        Notes = school.Notes,
+        CreatedAt = school.CreatedAt
+    };
 
     private static AdminPlatformSettingsResponse ToPlatformSettingsResponse(PlatformSettings settings) => new(
         settings.PlatformName, settings.SupportEmail, settings.SupportPhone, settings.MaintenanceMode,
@@ -410,8 +538,8 @@ public sealed class AdminController(
 
     private static string GetTargetType(string action) => action switch
     {
-        "SchoolCreated" => "Institution",
-        "SchoolAdminCreated" or "LeadSchoolAdminCreated" or "InstitutionAdministratorCreated" or "InstitutionAdministratorUpdated" or "UserAccessUpdated" => "User",
+        "SchoolCreated" or "SchoolUpdated" or "SchoolStatusUpdated" or "SchoolArchived" => "Institution",
+        "SchoolAdminCreated" or "LeadSchoolAdminCreated" or "InstitutionAdministratorCreated" or "InstitutionAdministratorUpdated" or "UserAccessUpdated" or "UserSuspensionUpdated" => "User",
         "CalendarSubmittedForApproval" or "CalendarPublished" or "CalendarRejected" or "CalendarUnpublished" => "AcademicCalendar",
         "ContentCreated" or "ContentUpdated" or "ContentStatusChanged" or "ContentArchived" or "EmergencyAlertPublished" => "Content",
         _ => "Unknown"

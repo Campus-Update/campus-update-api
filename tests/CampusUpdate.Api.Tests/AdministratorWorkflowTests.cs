@@ -38,7 +38,7 @@ public sealed class AdministratorWorkflowTests : IDisposable
             new CreateInstitutionAdministratorRequest(
                 "faculty-admin@example.test", "long-test-password", "Faculty", "Editor",
                 _factory.SchoolId, UserRole.FacultyAdmin, _factory.OwnFacultyId,
-                Permissions: new AdminPermissionsRequest(true, false, true, false, true, false, true, true)));
+                Permissions: new AdminPermissionsRequest(true, false, true, false, true, false, false, false)));
 
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var created = await create.Content.ReadFromJsonAsync<InstitutionAdministratorResponse>(JsonOptions);
@@ -61,8 +61,8 @@ public sealed class AdministratorWorkflowTests : IDisposable
         Assert.True(profile.Permissions.CanPublish);
         Assert.True(profile.Permissions.CanManage);
         Assert.False(profile.Permissions.CanPublishInstitutionWide);
-        Assert.True(profile.Permissions.CanPublishUrgent);
-        Assert.True(profile.Permissions.CanBroadcastEmergency);
+        Assert.False(profile.Permissions.CanPublishUrgent);
+        Assert.False(profile.Permissions.CanBroadcastEmergency);
 
         Assert.Equal(HttpStatusCode.NoContent,
             (await _client.PostAsJsonAsync("/api/v1/auth/reset-password",
@@ -145,7 +145,8 @@ public sealed class AdministratorWorkflowTests : IDisposable
         Assert.Contains("LeadSchoolAdmin", document, StringComparison.Ordinal);
         Assert.Contains("FacultyAdmin", document, StringComparison.Ordinal);
         Assert.Contains("DepartmentAdmin", document, StringComparison.Ordinal);
-        Assert.Contains("CourseRep", document, StringComparison.Ordinal);
+        Assert.Contains("CollegeAdmin", document, StringComparison.Ordinal);
+        Assert.DoesNotContain("CourseRep", document, StringComparison.Ordinal);
         Assert.DoesNotContain("NewsAdmin", document, StringComparison.Ordinal);
         Assert.DoesNotContain("CalendarAdmin", document, StringComparison.Ordinal);
         Assert.Contains("isEmergencyAlert", document, StringComparison.Ordinal);
@@ -173,17 +174,17 @@ public sealed class AdministratorWorkflowTests : IDisposable
     [Fact]
     public async Task DepartmentAdminPublishesWithinScopeAndLeadCanMonitorInstitutionContent()
     {
-        Login(UserRole.DepartmentAdmin, canPublishInstitutionWide: true);
+        Login(UserRole.DepartmentAdmin);
         var request = new CreateContentRequest(
             "Campus announcement", "Details", null, ContentType.Announcement, UrgencyLevel.Normal,
             SourceType.Official, "School", null, null, null, null, null, null,
-            [new AudienceRequest(_factory.SchoolId, null, null, null, null)]);
+            [new AudienceRequest(_factory.SchoolId, _factory.OwnFacultyId, _factory.OwnDepartmentId, null, null)]);
         var create = await _client.PostAsJsonAsync("/api/v1/content/json", request);
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var content = await create.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
         Assert.NotNull(content);
         Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync($"/api/v1/content/{content.Id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK,
+        Assert.Equal(HttpStatusCode.NotFound,
             (await _client.GetAsync($"/api/v1/content/{_factory.PendingEventId}")).StatusCode);
 
         var submit = await _client.PatchAsJsonAsync(
