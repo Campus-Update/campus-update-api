@@ -1,0 +1,108 @@
+name: Deploy production to Google Cloud Run
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-run-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and deploy production
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CLOUDRUN_PRODUCTION_ENV: ${{ secrets.CLOUDRUN_PRODUCTION_ENV }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v5
+
+      - name: Validate production configuration
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import base64
+          import urllib.error
+          import urllib.request
+          from pathlib import Path
+
+          raw = os.environ.get("CLOUDRUN_PRODUCTION_ENV", "")
+          values = {}
+          for line in raw.splitlines():
+              if not line or line.lstrip().startswith("#"):
+                  continue
+              name, separator, value = line.partition("=")
+              if not separator or not name:
+                  raise SystemExit("Invalid production environment secret")
+              values[name] = value
+
+          required = (
+              "ConnectionStrings__Postgres", "Jwt__Key", "B2__Endpoint",
+              "B2__Region", "B2__BucketName", "B2__KeyId",
+              "B2__ApplicationKey",
+          )
+          if any(not values.get(name) for name in required):
+              raise SystemExit("Production environment secret is incomplete")
+          if values.get("ASPNETCORE_ENVIRONMENT") != "Production":
+              raise SystemExit("ASPNETCORE_ENVIRONMENT must be Production")
+          if "ep-broad-boat-" not in values["ConnectionStrings__Postgres"]:
+              raise SystemExit("Production must use the separate production Neon database")
+          if values["B2__BucketName"] != "campus-update-production":
+              raise SystemExit("Production must use the production B2 bucket")
+          if len(values["Jwt__Key"].encode()) < 32:
+              raise SystemExit("JWT key must be at least 32 bytes")
+
+          credentials = f'{values["B2__KeyId"]}:{values["B2__ApplicationKey"]}'.encode()
+          request = urllib.request.Request(
+              "https://api.backblazeb2.com/b2api/v4/b2_authorize_account",
+              headers={"Authorization": "Basic " + base64.b64encode(credentials).decode()},
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  account = json.load(response)
+          except urllib.error.HTTPError as error:
+              raise SystemExit(f"Production B2 key validation failed ({error.code})") from None
+          allowed = account["apiInfo"]["storageApi"]["allowed"]
+          buckets = allowed.get("buckets") or []
+          if buckets and values["B2__BucketName"] not in {bucket["name"] for bucket in buckets}:
+              raise SystemExit("Production B2 key is scoped to a different bucket")
+
+          target = Path(os.environ["RUNNER_TEMP"]) / "cloudrun-production-env.json"
+          target.write_text(json.dumps(values), encoding="utf-8")
+          PY
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          project_id: campus-update-514514
+          workload_identity_provider: projects/182508374043/locations/global/workloadIdentityPools/github-staging-pool/providers/github-actions
+          service_account: github-staging-deployer@campus-update-514514.iam.gserviceaccount.com
+
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: campus-update-514514
+
+      - name: Build remotely and deploy production
+        run: >-
+          gcloud run deploy campus-update-api-production
+          --source .
+          --region us-east1
+          --project campus-update-514514
+          --service-account campus-update-staging-run@campus-update-514514.iam.gserviceaccount.com
+          --env-vars-file "$RUNNER_TEMP/cloudrun-production-env.json"
+          --allow-unauthenticated
+          --cpu 1
+          --memory 512Mi
+          --concurrency 20
+          --timeout 300
+          --port 8080
+          --quiet

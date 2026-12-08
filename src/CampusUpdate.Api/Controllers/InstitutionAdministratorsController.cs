@@ -15,7 +15,7 @@ using CampusUpdate.Api.Auth;
 namespace CampusUpdate.Api.Controllers;
 
 [ApiController]
-[Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]
+[Authorize(Roles = "LeadSchoolAdmin")]
 [Route("api/v1/admin/administrators")]
 public sealed class InstitutionAdministratorsController(
     CampusUpdateDbContext db,
@@ -23,6 +23,8 @@ public sealed class InstitutionAdministratorsController(
     IEmailSender emailSender,
     ILogger<InstitutionAdministratorsController> logger) : ControllerBase
 {
+    private const UserRole RetiredCourseRepRole = (UserRole)9;
+
     [HttpGet]
     public async Task<ActionResult<IReadOnlyCollection<InstitutionAdministratorResponse>>> List(
         [FromQuery] Guid? institutionId,
@@ -37,7 +39,8 @@ public sealed class InstitutionAdministratorsController(
         }
 
         var users = db.Users.AsNoTracking()
-            .Where(x => x.Role == UserRole.FacultyAdmin || x.Role == UserRole.DepartmentAdmin || x.Role == UserRole.CourseRep);
+            .Where(x => x.Role == UserRole.CollegeAdmin || x.Role == UserRole.FacultyAdmin ||
+                x.Role == UserRole.DepartmentAdmin || x.Role == RetiredCourseRepRole);
         if (institutionId.HasValue)
             users = users.Where(x => x.InstitutionId == institutionId.Value);
 
@@ -48,7 +51,10 @@ public sealed class InstitutionAdministratorsController(
                     x.AdminPermissions.CanCreate, x.AdminPermissions.CanEdit, x.AdminPermissions.CanPublish,
                     x.AdminPermissions.CanApprove, x.AdminPermissions.CanManage,
                     x.AdminPermissions.CanPublishInstitutionWide, x.AdminPermissions.CanPublishUrgent,
-                    x.AdminPermissions.CanBroadcastEmergency), x.ProgrammeId, x.AcademicLevelId))
+                    x.AdminPermissions.CanBroadcastEmergency), x.ProgrammeId, x.AcademicLevelId, x.CollegeId,
+                    x.CreatedAt,
+                    db.UserActivities.Where(activity => activity.UserId == x.Id)
+                        .Max(activity => (DateTimeOffset?)activity.OccurredAt)))
             .ToListAsync(cancellationToken);
         return Ok(results);
     }
@@ -62,8 +68,8 @@ public sealed class InstitutionAdministratorsController(
         if (caller is null) return Unauthorized();
         var user = await db.Users.AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == id &&
-                (x.Role == UserRole.FacultyAdmin || x.Role == UserRole.DepartmentAdmin || x.Role == UserRole.CourseRep ||
-                 x.Role == UserRole.FacultyAdmin || x.Role == UserRole.DepartmentAdmin || x.Role == UserRole.CourseRep), cancellationToken);
+                (x.Role == UserRole.CollegeAdmin || x.Role == UserRole.FacultyAdmin ||
+                 x.Role == UserRole.DepartmentAdmin || x.Role == RetiredCourseRepRole), cancellationToken);
         if (user is null) return NotFound();
         if (caller.Role == UserRole.LeadSchoolAdmin && user.InstitutionId != caller.InstitutionId)
             return NotFound();
@@ -71,24 +77,26 @@ public sealed class InstitutionAdministratorsController(
     }
 
     [HttpPost]
+    [HttpPost("invite")]
     public async Task<ActionResult<InstitutionAdministratorResponse>> Create(
         CreateInstitutionAdministratorRequest request,
         CancellationToken cancellationToken)
     {
         var caller = await GetCurrentUser(cancellationToken);
         if (caller is null) return Unauthorized();
-        if (request.Role is not (UserRole.FacultyAdmin or UserRole.DepartmentAdmin or UserRole.CourseRep))
-            return BadRequest(new ProblemDetails { Title = "Only FacultyAdmin, DepartmentAdmin and CourseRep roles can be assigned here." });
-        if (caller.Role == UserRole.LeadSchoolAdmin && request.InstitutionId != caller.InstitutionId)
+        if (request.Role is not (UserRole.CollegeAdmin or UserRole.FacultyAdmin or UserRole.DepartmentAdmin))
+            return BadRequest(new ProblemDetails { Title = "Only scoped sub-administrator roles can be assigned here." });
+        if (request.InstitutionId != caller.InstitutionId)
             return Forbid();
         if (!await db.Institutions.AnyAsync(
                 x => x.Id == request.InstitutionId && x.IsActive, cancellationToken))
             return BadRequest(new ProblemDetails { Title = "An active institution is required." });
-        if (!await ScopeIsValid(request.Role, request.InstitutionId, request.FacultyId,
-                request.DepartmentId, request.ProgrammeId, request.AcademicLevelId, cancellationToken))
-            return BadRequest(new ProblemDetails { Title = "A valid faculty or department assignment is required." });
-        if (request.Role == UserRole.CourseRep && HasInstitutionWideGrant(request.Permissions)) return BadRequest(
-            new ProblemDetails { Title = "Course Reps cannot receive institution-wide or emergency permissions." });
+        var scope = await ResolveScope(request.Role, request.InstitutionId, request.CollegeId, request.FacultyId,
+            request.DepartmentId, request.ProgrammeId, request.AcademicLevelId, cancellationToken);
+        if (scope is null)
+            return BadRequest(new ProblemDetails { Title = "The assigned organizational scope is invalid." });
+        if (HasInstitutionWideGrant(request.Permissions)) return BadRequest(
+            new ProblemDetails { Title = "Scoped administrators cannot receive institution-wide or emergency permissions." });
 
         var email = request.Email.Trim().ToLowerInvariant();
         if (await db.Users.AnyAsync(x => x.Email == email, cancellationToken))
@@ -102,10 +110,11 @@ public sealed class InstitutionAdministratorsController(
             LastName = request.LastName.Trim(),
             Role = request.Role,
             InstitutionId = request.InstitutionId,
-            FacultyId = request.FacultyId,
-            DepartmentId = request.DepartmentId,
-            ProgrammeId = request.ProgrammeId,
-            AcademicLevelId = request.AcademicLevelId,
+            CollegeId = scope.CollegeId,
+            FacultyId = scope.FacultyId,
+            DepartmentId = scope.DepartmentId,
+            ProgrammeId = scope.ProgrammeId,
+            AcademicLevelId = scope.AcademicLevelId,
             AdminPermissions = ToPermissions(request.Permissions),
             MustChangePassword = true,
             FeedPreference = new FeedPreference()
@@ -119,7 +128,7 @@ public sealed class InstitutionAdministratorsController(
         user.PasswordResetRequestedAt = DateTimeOffset.UtcNow;
         user.PasswordResetAttempts = 0;
         Audit("InstitutionAdministratorCreated", user.Id, user.InstitutionId,
-            new { user.Role, user.IsActive });
+            new { user.Role, user.IsActive, user.CollegeId, user.FacultyId, user.DepartmentId, user.ProgrammeId, user.AcademicLevelId });
         await db.SaveChangesAsync(cancellationToken);
 
         try
@@ -143,34 +152,62 @@ public sealed class InstitutionAdministratorsController(
     {
         var caller = await GetCurrentUser(cancellationToken);
         if (caller is null) return Unauthorized();
-        if (request.Role is not (UserRole.FacultyAdmin or UserRole.DepartmentAdmin or UserRole.CourseRep))
-            return BadRequest(new ProblemDetails { Title = "Only FacultyAdmin, DepartmentAdmin and CourseRep roles can be assigned here." });
+        if (id == caller.Id) return Forbid();
+        if (request.Role is not null && request.Role is not (UserRole.CollegeAdmin or UserRole.FacultyAdmin or UserRole.DepartmentAdmin))
+            return BadRequest(new ProblemDetails { Title = "Only scoped sub-administrator roles can be assigned here." });
 
         var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (user is null) return NotFound();
-        if (user.Role is not (UserRole.FacultyAdmin or UserRole.DepartmentAdmin or UserRole.CourseRep))
+        if (user.Role is not (UserRole.CollegeAdmin or UserRole.FacultyAdmin or UserRole.DepartmentAdmin) &&
+            user.Role != RetiredCourseRepRole)
             return Forbid();
         if (caller.Role == UserRole.LeadSchoolAdmin && user.InstitutionId != caller.InstitutionId)
             return Forbid();
-        if (!await ScopeIsValid(request.Role, user.InstitutionId, request.FacultyId,
-                request.DepartmentId, request.ProgrammeId, request.AcademicLevelId, cancellationToken))
-            return BadRequest(new ProblemDetails { Title = "A valid faculty or department assignment is required." });
-        if (request.Role == UserRole.CourseRep && HasInstitutionWideGrant(request.Permissions)) return BadRequest(
-            new ProblemDetails { Title = "Course Reps cannot receive institution-wide or emergency permissions." });
+        var role = request.Role ?? user.Role;
+        if (role == RetiredCourseRepRole)
+            return BadRequest(new ProblemDetails { Title = "Reassign this retired account to CollegeAdmin, FacultyAdmin, or DepartmentAdmin." });
+        var scopeChanged = request.Role.HasValue || request.CollegeId.HasValue || request.FacultyId.HasValue ||
+            request.DepartmentId.HasValue || request.ProgrammeId.HasValue || request.AcademicLevelId.HasValue;
+        var scope = scopeChanged
+            ? await ResolveScope(role, user.InstitutionId,
+                request.CollegeId ?? (request.Role.HasValue ? null : user.CollegeId),
+                request.FacultyId ?? (request.Role.HasValue ? null : user.FacultyId),
+                request.DepartmentId ?? (request.Role.HasValue ? null : user.DepartmentId),
+                request.ProgrammeId ?? (request.Role.HasValue ? null : user.ProgrammeId),
+                request.AcademicLevelId ?? (request.Role.HasValue ? null : user.AcademicLevelId), cancellationToken)
+            : new ScopeAssignment(user.CollegeId, user.FacultyId, user.DepartmentId,
+                user.ProgrammeId, user.AcademicLevelId);
+        if (scope is null)
+            return BadRequest(new ProblemDetails { Title = "The assigned organizational scope is invalid." });
+        if (HasInstitutionWideGrant(request.Permissions)) return BadRequest(
+            new ProblemDetails { Title = "Scoped administrators cannot receive institution-wide or emergency permissions." });
 
         var previousRole = user.Role;
         var previousActive = user.IsActive;
-        user.Role = request.Role;
-        user.IsActive = request.IsActive;
-        user.FacultyId = request.FacultyId;
-        user.DepartmentId = request.DepartmentId;
-        user.ProgrammeId = request.ProgrammeId;
-        user.AcademicLevelId = request.AcademicLevelId;
-        user.AdminPermissions = ToPermissions(request.Permissions);
+        user.Role = role;
+        user.IsActive = request.IsActive ?? user.IsActive;
+        user.CollegeId = scope.CollegeId;
+        user.FacultyId = scope.FacultyId;
+        user.DepartmentId = scope.DepartmentId;
+        user.ProgrammeId = scope.ProgrammeId;
+        user.AcademicLevelId = scope.AcademicLevelId;
+        if (request.Permissions is not null)
+            user.AdminPermissions = ToPermissions(request.Permissions);
         user.RefreshTokenHash = null;
         user.RefreshTokenExpiresAt = null;
         Audit("InstitutionAdministratorUpdated", user.Id, user.InstitutionId,
-            new { PreviousRole = previousRole, PreviousActive = previousActive, user.Role, user.IsActive });
+            new
+            {
+                PreviousRole = previousRole,
+                PreviousActive = previousActive,
+                user.Role,
+                user.IsActive,
+                user.CollegeId,
+                user.FacultyId,
+                user.DepartmentId,
+                user.ProgrammeId,
+                user.AcademicLevelId
+            });
         await db.SaveChangesAsync(cancellationToken);
         return Ok(ToResponse(user));
     }
@@ -200,28 +237,47 @@ public sealed class InstitutionAdministratorsController(
                 user.AdminPermissions.CanPublish, user.AdminPermissions.CanApprove,
                 user.AdminPermissions.CanManage, user.AdminPermissions.CanPublishInstitutionWide,
                 user.AdminPermissions.CanPublishUrgent, user.AdminPermissions.CanBroadcastEmergency),
-            user.ProgrammeId, user.AcademicLevelId);
+            user.ProgrammeId, user.AcademicLevelId, user.CollegeId, user.CreatedAt);
 
-    private async Task<bool> ScopeIsValid(UserRole role, Guid institutionId, Guid? facultyId,
-        Guid? departmentId, Guid? programmeId, Guid? academicLevelId, CancellationToken cancellationToken)
+    private sealed record ScopeAssignment(Guid? CollegeId, Guid? FacultyId, Guid? DepartmentId,
+        Guid? ProgrammeId, Guid? AcademicLevelId);
+
+    private async Task<ScopeAssignment?> ResolveScope(UserRole role, Guid institutionId, Guid? collegeId,
+        Guid? facultyId, Guid? departmentId, Guid? programmeId, Guid? academicLevelId,
+        CancellationToken cancellationToken)
     {
         var school = await db.Institutions.AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == institutionId && x.IsActive, cancellationToken);
-        if (school is null ||
-            (role == UserRole.FacultyAdmin && !school.UsesFaculties) ||
-            (role is UserRole.DepartmentAdmin or UserRole.CourseRep && !school.UsesDepartments) ||
-            (role == UserRole.CourseRep && !school.UsesAcademicLevels) ||
-            (!school.UsesFaculties && facultyId is not null))
-            return false;
+        if (school is null) return null;
+        if (role == UserRole.CollegeAdmin)
+        {
+            if (!school.UsesColleges || collegeId is null || facultyId is not null || departmentId is not null ||
+                programmeId is not null || academicLevelId is not null ||
+                !await db.Colleges.AnyAsync(x => x.Id == collegeId && x.InstitutionId == institutionId && x.IsActive,
+                    cancellationToken)) return null;
+            return new ScopeAssignment(collegeId, null, null, null, null);
+        }
         if (role == UserRole.FacultyAdmin)
-            return facultyId is not null && departmentId is null && programmeId is null && academicLevelId is null &&
-                await db.Faculties.AnyAsync(x => x.Id == facultyId && x.InstitutionId == institutionId && x.IsActive, cancellationToken);
-        if (departmentId is null || !await db.Departments.AnyAsync(x => x.Id == departmentId &&
-            x.InstitutionId == institutionId && (!school.UsesFaculties || x.FacultyId == facultyId) && x.IsActive, cancellationToken)) return false;
-        if (role == UserRole.DepartmentAdmin) return programmeId is null && academicLevelId is null;
-        return role == UserRole.CourseRep && programmeId is not null && academicLevelId is not null &&
-            await db.Programmes.AnyAsync(x => x.Id == programmeId && x.DepartmentId == departmentId && x.IsActive, cancellationToken) &&
-            await db.AcademicLevels.AnyAsync(x => x.Id == academicLevelId && x.ProgrammeId == programmeId && x.IsActive, cancellationToken);
+        {
+            if (!school.UsesFaculties || facultyId is null || departmentId is not null ||
+                programmeId is not null || academicLevelId is not null) return null;
+            var faculty = await db.Faculties.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.Id == facultyId && x.InstitutionId == institutionId && x.IsActive &&
+                    (x.College == null || x.College.IsActive), cancellationToken);
+            if (faculty is null || (collegeId is not null && collegeId != faculty.CollegeId)) return null;
+            return new ScopeAssignment(school.UsesColleges ? faculty.CollegeId : null, faculty.Id, null, null, null);
+        }
+        if (!school.UsesDepartments || departmentId is null) return null;
+        var department = await db.Departments.AsNoTracking()
+            .Include(x => x.Faculty)
+            .SingleOrDefaultAsync(x => x.Id == departmentId && x.InstitutionId == institutionId && x.IsActive &&
+                (x.Faculty == null || x.Faculty.IsActive), cancellationToken);
+        if (department is null || (facultyId is not null && facultyId != department.FacultyId) ||
+            (collegeId is not null && collegeId != department.Faculty?.CollegeId)) return null;
+        var derivedFacultyId = school.UsesFaculties ? department.FacultyId : null;
+        var derivedCollegeId = school.UsesColleges ? department.Faculty?.CollegeId : null;
+        return programmeId is null && academicLevelId is null
+            ? new ScopeAssignment(derivedCollegeId, derivedFacultyId, department.Id, null, null) : null;
     }
 
     private static bool HasInstitutionWideGrant(AdminPermissionsRequest? permissions) =>

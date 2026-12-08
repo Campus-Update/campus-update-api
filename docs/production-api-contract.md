@@ -1,0 +1,31 @@
+# Production API contract: content, schools, and scoped administration
+
+All routes below are prefixed with `/api/v1` and require a bearer token unless stated otherwise. The OpenAPI documents at `/openapi/v1.json` and `/swagger/v1/swagger.json` use the response schemas returned by the API.
+
+## Roles and scope
+
+Stable numeric role values are `Student=0`, `Staff=1`, `SuperAdmin=3`, `LeadSchoolAdmin=4`, `FacultyAdmin=7`, `DepartmentAdmin=8`, and `CollegeAdmin=10`. Values 2, 5, 6, and 9 are reserved. JSON accepts role names or numbers and returns names. CourseRep is retired; existing CourseRep accounts are deactivated by the migration until a LeadSchoolAdmin reassigns them through a supported account flow.
+
+SuperAdmin creates the initial LeadSchoolAdmin for an institution via `POST /admin/lead-administrators` (or the compatibility alias `POST /admin/users`) and retains platform administration routes. Only the LeadSchoolAdmin may use `/admin/administrators` to list, create, or change CollegeAdmin, FacultyAdmin, or DepartmentAdmin accounts in their institution. `POST /admin/administrators` takes a `collegeId`, `facultyId`, or `departmentId` matching the selected role. The API checks that the scope is active and belongs to the institution, derives its parent IDs, and refuses institution-wide, urgent, and emergency permissions for scoped administrators. Sub-admins cannot assign themselves a new role or scope. `PATCH /admin/administrators/{id}` updates role, scope, permissions, and active state; deactivation and role changes invalidate existing access and refresh tokens. The response and `GET /auth/profile` include `collegeId`, `facultyId`, and `departmentId` as applicable.
+
+Scoped admins may create, edit, publish, and manage content only when the corresponding permission flag is true. Their audiences must stay inside their assigned scope: CollegeAdmin may target only its college, FacultyAdmin only its faculty, and DepartmentAdmin only its department. The backend validates each audience against the school hierarchy. The content feed, detail, attachments, and notification recipient selection enforce the same audience restrictions; `allCampusFeed` does not grant access outside a targeted audience. Institution-wide emergency alerts remain limited to LeadSchoolAdmin and SuperAdmin. Published-content notification records retain sender, audience, time, and delivery status through the content audit and notification records.
+
+## Content and advertisements
+
+`POST /content` accepts JSON and creates a Draft. `POST /content/json` remains a compatibility alias. To create and upload an image in one request, `POST /content` also accepts `multipart/form-data` with an `image` file and `audiencesJson`; clients may instead upload after JSON creation with `POST /media/content/{contentId}`. Multipart requests are supported at runtime but the OpenAPI operation for `/content` documents the preferred JSON shape. `PUT /content/{id}` and `PATCH /content/{id}` accept the same complete update body; PATCH is a compatibility alias, not a partial-field update. `PATCH /content/{id}/status` with `{"status":"Published"}` publishes an authorized Draft directly.
+
+For events, send either `eventStartsAt` or `startsAt`, and either `eventLocation` or `venue`; both names may be sent only when their values agree. Responses include both names. Advertisements use the existing content type `Advertisement`. Optional advertisement fields are `advertiserEmail`, `advertiserPhone`, `campaignStartsAt`, and `campaignEndsAt`; `targetUrl` remains required for advertisements. The server rejects an end date before the start date. Institution IDs are supplied through the validated `audiences` array rather than a separate advertisement field.
+
+`POST /admin/administrators/invite` is an alias for sub-admin creation and emails a password setup link. Administrator list responses include `createdAt` and nullable `lastActiveAt`.
+
+## Schools, users, and calendar
+
+SuperAdmin uses `PUT /admin/schools/{id}` to update school name, slug, state, acronym, and logo URL, or `PATCH /admin/schools/{id}/status` with `{"isActive":false}` to deactivate it. Deactivation immediately invalidates tokens issued to its users. `GET /admin/schools` includes `studentCount`, `staffCount`, `adminCount`, `liveContentCount`, `weeklyActiveCount`, and `viewCount`; the detail route includes counts and the school structure.
+
+`PATCH /admin/schools/{id}` updates only supplied school fields; `DELETE /admin/schools/{id}` soft-deactivates the school. School create and update accept acronym, school type, location, contact email and phone, rollout scope, and notes. These fields appear in school responses.
+
+`PATCH /admin/users/{id}/suspension` takes `{"isSuspended":true,"reason":"..."}`; a reason is required on suspension. The response and user list include `isSuspended`, `suspensionReason`, and `suspendedAt`. Suspension invalidates current access and refresh tokens and creates an audit entry. `PATCH /admin/users/{id}` changes only Student/Staff role and active state; `PUT /admin/users/{id}` replaces their editable fields. Admin roles are managed through the initial Lead and scoped-administrator routes. User list items include `institutionName`, `createdAt`, and nullable `lastActiveAt`.
+
+Calendar responses include `createdAt`, nullable `submittedAt`, and `publishedAt`. `submittedAt` is set when `POST /calendar/{id}/submit` moves a Draft into PendingApproval; it is null for an unsubmitted Draft. These fields are available to the approval UI without a separate lookup.
+
+SuperAdmin can submit a calendar for an institution through the same submit route.

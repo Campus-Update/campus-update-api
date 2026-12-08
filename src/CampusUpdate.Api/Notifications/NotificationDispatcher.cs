@@ -12,13 +12,15 @@ public sealed class NotificationDispatcher(CampusUpdateDbContext db, FirebasePus
     public async Task QueuePublishedContentAsync(ContentItem item, CancellationToken ct)
     {
         var users = await db.Users.Include(x => x.FeedPreference).Where(user =>
-            user.IsActive &&
+            user.IsActive && !user.IsSuspended &&
             (item.IsEmergencyAlert ||
              (item.Type == ContentType.News ? user.FeedPreference.NewsEnabled :
              item.Type == ContentType.Announcement ? user.FeedPreference.AnnouncementsEnabled :
              item.Type == ContentType.Event ? user.FeedPreference.EventsEnabled : user.FeedPreference.AdvertisementsEnabled)) &&
             db.ContentAudiences.Any(a => a.ContentItemId == item.Id && a.InstitutionId == user.InstitutionId &&
                 (a.TargetAudience == TargetAudience.All || (a.TargetAudience == TargetAudience.Students && user.Role == UserRole.Student) || (a.TargetAudience == TargetAudience.Staff && user.Role == UserRole.Staff)) &&
+                (a.CollegeId == null || a.CollegeId == user.CollegeId ||
+                 (user.Faculty != null && a.CollegeId == user.Faculty.CollegeId)) &&
                 (a.FacultyId == null || a.FacultyId == user.FacultyId) &&
                 (a.DepartmentId == null || a.DepartmentId == user.DepartmentId) &&
                 (a.ProgrammeId == null || a.ProgrammeId == user.ProgrammeId) &&

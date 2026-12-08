@@ -23,6 +23,8 @@ dotnet tool restore
 dotnet tool run dotnet-ef database update --project src/CampusUpdate.Infrastructure --startup-project src/CampusUpdate.Api
 ```
 
+For the first production Cloud Run deployment, put the production runtime variables in an ignored local env file and set the GitHub repository secret `CLOUDRUN_PRODUCTION_ENV` from that file. The manual **Deploy production to Google Cloud Run** workflow builds from `main` in Google Cloud. It checks the production Neon connection, production B2 bucket, and B2 application key before deploying. Apply EF migrations separately; deployment does not run them. Keep the production database connection distinct from staging even if other settings are shared.
+
 ## Initial administrator
 
 After applying migrations, an operator supplies `Bootstrap__Email`, `Bootstrap__Password` (at least 12 characters), `Bootstrap__SchoolName`, `Bootstrap__SchoolSlug`, and `Bootstrap__SchoolState` as process secrets. Then run:
