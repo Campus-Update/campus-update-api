@@ -90,6 +90,12 @@ public sealed class CampusUpdateDbContext(DbContextOptions<CampusUpdateDbContext
             entity.Property(x => x.Name).HasMaxLength(200);
             entity.Property(x => x.Slug).HasMaxLength(120);
             entity.Property(x => x.State).HasMaxLength(100);
+            entity.Property(x => x.SchoolType).HasMaxLength(100);
+            entity.Property(x => x.Location).HasMaxLength(200);
+            entity.Property(x => x.ContactEmail).HasMaxLength(320);
+            entity.Property(x => x.ContactPhone).HasMaxLength(50);
+            entity.Property(x => x.RolloutScope).HasMaxLength(100);
+            entity.Property(x => x.Notes).HasMaxLength(2000);
             entity.Property(x => x.UsesColleges).HasDefaultValue(true);
             entity.Property(x => x.UsesFaculties).HasDefaultValue(true);
             entity.Property(x => x.UsesDepartments).HasDefaultValue(true);
@@ -140,6 +146,7 @@ public sealed class CampusUpdateDbContext(DbContextOptions<CampusUpdateDbContext
             entity.Property(x => x.AcademicSession).HasMaxLength(50);
             entity.Property(x => x.ImageUrl).HasMaxLength(2048);
             entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            entity.HasIndex(x => x.SubmittedAt);
             entity.HasIndex(x => new { x.InstitutionId, x.IsOfficial, x.PublishedAt });
             entity.HasOne(x => x.Institution)
                 .WithMany(x => x.AcademicCalendars)
@@ -158,8 +165,10 @@ public sealed class CampusUpdateDbContext(DbContextOptions<CampusUpdateDbContext
             entity.Property(x => x.FirstName).HasMaxLength(100);
             entity.Property(x => x.LastName).HasMaxLength(100);
             entity.Property(x => x.ProfileImageKey).HasMaxLength(512);
+            entity.Property(x => x.SuspensionReason).HasMaxLength(1000);
             entity.HasIndex(x => x.Email).IsUnique();
             entity.HasOne(x => x.Institution).WithMany().OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.College).WithMany().OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(x => x.Faculty).WithMany().OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(x => x.Department).WithMany().OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(x => x.Programme).WithMany().OnDelete(DeleteBehavior.Restrict);
@@ -182,6 +191,8 @@ public sealed class CampusUpdateDbContext(DbContextOptions<CampusUpdateDbContext
         {
             entity.Property(x => x.Title).HasMaxLength(250);
             entity.Property(x => x.SourceName).HasMaxLength(200);
+            entity.Property(x => x.AdvertiserEmail).HasMaxLength(320);
+            entity.Property(x => x.AdvertiserPhone).HasMaxLength(50);
             entity.HasIndex(x => new { x.Status, x.PublishedAt });
             entity.HasIndex(x => new { x.Type, x.Status });
             entity.HasOne(x => x.Author).WithMany().OnDelete(DeleteBehavior.Restrict);
@@ -189,6 +200,7 @@ public sealed class CampusUpdateDbContext(DbContextOptions<CampusUpdateDbContext
 
         modelBuilder.Entity<ContentAudience>(entity =>
         {
+            entity.HasOne(x => x.College).WithMany().OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(x => new
             {
                 x.ContentItemId,

@@ -448,7 +448,7 @@ public sealed class AccessControlTests : IDisposable
             new ReplaceAdminUserRequest("author@example.test", "Student", "One",
                 _factory.SchoolId, UserRole.Student, true))).StatusCode);
 
-        Assert.Equal(HttpStatusCode.Conflict, (await _client.PutAsJsonAsync(url,
+        Assert.Equal(HttpStatusCode.BadRequest, (await _client.PutAsJsonAsync(url,
             new ReplaceAdminUserRequest("student@example.test", "Student", "One",
                 _factory.OtherSchoolId, UserRole.LeadSchoolAdmin, true))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await _client.PutAsJsonAsync(url,
@@ -669,7 +669,7 @@ public sealed class AccessControlTests : IDisposable
     }
 
     [Fact]
-    public async Task AllCampusPreferenceExpandsFeedOnlyWithinOwnSchool()
+    public async Task AllCampusPreferenceDoesNotBypassTargetedAudiences()
     {
         Login(UserRole.Student);
         var personalized = await _client.GetFromJsonAsync<ContentResponse[]>("/api/v1/feed", JsonOptions);
@@ -677,10 +677,10 @@ public sealed class AccessControlTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, (await _client.PutAsJsonAsync("/api/v1/auth/academic-settings",
             Settings(_factory.SchoolId) with { AllCampusFeed = true })).StatusCode);
         var campus = await _client.GetFromJsonAsync<ContentResponse[]>("/api/v1/feed", JsonOptions);
-        Assert.Contains(campus!, x => x.Id == _factory.TargetedId);
+        Assert.DoesNotContain(campus!, x => x.Id == _factory.TargetedId);
         Assert.DoesNotContain(campus!, x => x.Id == _factory.DraftId);
         Assert.DoesNotContain(campus!, x => x.Id == _factory.ForeignPublishedId);
-        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync($"/api/v1/content/{_factory.TargetedId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"/api/v1/content/{_factory.TargetedId}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"/api/v1/content/{_factory.DraftId}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"/api/v1/content/{_factory.ForeignPublishedId}")).StatusCode);
     }
@@ -816,11 +816,11 @@ public sealed class AccessControlTests : IDisposable
         Assert.NotNull(_factory.EmailSender.LastLeadAdminSetupCode);
         Assert.Equal(HttpStatusCode.NoContent, (await _client.PostAsJsonAsync("/api/v1/auth/reset-password",
             new ResetPasswordRequest(admin.Email, _factory.EmailSender.LastLeadAdminSetupCode!, "new-password-123"))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await _client.PatchAsJsonAsync($"/api/v1/admin/users/{admin.Id}",
+        Assert.Equal(HttpStatusCode.Forbidden, (await _client.PatchAsJsonAsync($"/api/v1/admin/users/{admin.Id}",
             new UpdateAdminUserRequest(UserRole.Staff, false))).StatusCode);
         using var scope = _factory.Services.CreateScope();
         var logs = await scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>().AuditLogs.ToListAsync();
-        Assert.Equal(3, logs.Count);
+        Assert.Equal(2, logs.Count);
         Assert.All(logs, log =>
         {
             Assert.Equal(actorId, log.ActorId);
@@ -1209,15 +1209,18 @@ public sealed class AccessControlTests : IDisposable
     }
 
     [Fact]
-    public async Task DepartmentAdminWithInstitutionWidePermissionCanCreateAndPublishEventDirectly()
+    public async Task DepartmentAdminCanPublishEventOnlyWithinDepartment()
     {
-        Login(UserRole.DepartmentAdmin, canPublishInstitutionWide: true);
+        Login(UserRole.DepartmentAdmin);
         var startsAt = DateTimeOffset.UtcNow.AddDays(3);
         var request = new CreateContentRequest(
             "Computing Faculty Seminar", "Join the faculty seminar.", "A seminar for students.",
             ContentType.Event, UrgencyLevel.Normal, SourceType.Official, "School A",
             startsAt, startsAt.AddHours(2), "Main auditorium", "https://example.test/register",
-            null, null, [new AudienceRequest(_factory.SchoolId, null, null, null, null, TargetAudience.Students)], "Academic");
+            null, null, [new AudienceRequest(_factory.SchoolId, _factory.OwnFacultyId, _factory.OwnDepartmentId, null, null, TargetAudience.Students)], "Academic");
+
+        var institutionWide = request with { Audiences = [new AudienceRequest(_factory.SchoolId, null, null, null, null, TargetAudience.Students)] };
+        Assert.Equal(HttpStatusCode.Forbidden, (await _client.PostAsJsonAsync("/api/v1/content", institutionWide)).StatusCode);
 
         var invalidEvent = await _client.PostAsJsonAsync("/api/v1/content/json", request with { EventStartsAt = null });
         Assert.Equal(HttpStatusCode.BadRequest, invalidEvent.StatusCode);
@@ -1246,7 +1249,7 @@ public sealed class AccessControlTests : IDisposable
         var (_, studentToken) = _factory.AddUser(UserRole.Student, _factory.SchoolId);
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", studentToken);
         var feed = await _client.GetFromJsonAsync<ContentResponse[]>("/api/v1/feed?type=Event", JsonOptions);
-        Assert.Contains(feed!, x => x.Id == created.Id && x.Status == ContentStatus.Published);
+        Assert.DoesNotContain(feed!, x => x.Id == created.Id);
     }
 
     [Fact]
@@ -1299,6 +1302,8 @@ public sealed class AccessControlTests : IDisposable
         Assert.NotNull(draft);
         Assert.Equal("Draft", draft.Status);
         Assert.False(draft.IsOfficial);
+        Assert.NotNull(draft.CreatedAt);
+        Assert.Null(draft.SubmittedAt);
 
         var draftsResponse = await _client.GetAsync("/api/v1/calendar/manage?status=Draft");
         Assert.Equal(HttpStatusCode.OK, draftsResponse.StatusCode);
@@ -1313,6 +1318,8 @@ public sealed class AccessControlTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, submitResponse.StatusCode);
         var submitted = await submitResponse.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
         Assert.Equal("PendingApproval", submitted!.Status);
+        Assert.NotNull(submitted.SubmittedAt);
+        Assert.True(submitted.SubmittedAt >= draft.CreatedAt);
 
         Login(UserRole.LeadSchoolAdmin);
         publishResponse = await _client.PostAsync($"/api/v1/calendar/{draft.Id}/publish", null);

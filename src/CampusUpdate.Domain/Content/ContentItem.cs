@@ -32,6 +32,10 @@ public sealed class ContentItem : Entity
     public string? RegistrationUrl { get; set; }
     public string? SponsorName { get; set; }
     public string? TargetUrl { get; set; }
+    public string? AdvertiserEmail { get; set; }
+    public string? AdvertiserPhone { get; set; }
+    public DateTimeOffset? CampaignStartsAt { get; set; }
+    public DateTimeOffset? CampaignEndsAt { get; set; }
     public Guid AuthorId { get; set; }
     public AppUser Author { get; set; } = null!;
     public ICollection<ContentAudience> Audiences { get; set; } = [];
@@ -45,6 +49,8 @@ public sealed class ContentAudience : Entity
     public ContentItem ContentItem { get; set; } = null!;
     public Guid InstitutionId { get; set; }
     public Institution Institution { get; set; } = null!;
+    public Guid? CollegeId { get; set; }
+    public College? College { get; set; }
     public Guid? FacultyId { get; set; }
     public Faculty? Faculty { get; set; }
     public Guid? DepartmentId { get; set; }

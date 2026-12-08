@@ -69,7 +69,7 @@ public sealed class AuthController(
     {
         var email = request.Email.Trim().ToLowerInvariant();
         var user = await db.Users.SingleOrDefaultAsync(x => x.Email == email, cancellationToken);
-        if (user is null || !user.IsActive ||
+        if (user is null || !user.IsActive || user.IsSuspended ||
             passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
             return Unauthorized(new ProblemDetails { Title = "Invalid email or password." });
 
@@ -86,7 +86,7 @@ public sealed class AuthController(
     {
         const string responseMessage = "If an active account exists for that email, a password reset code has been sent.";
         var email = request.Email.Trim().ToLowerInvariant();
-        var user = await db.Users.SingleOrDefaultAsync(x => x.Email == email && x.IsActive, cancellationToken);
+        var user = await db.Users.SingleOrDefaultAsync(x => x.Email == email && x.IsActive && !x.IsSuspended, cancellationToken);
         if (user is null) return Ok(new { message = responseMessage });
 
         var now = DateTimeOffset.UtcNow;
@@ -115,7 +115,7 @@ public sealed class AuthController(
     public async Task<IActionResult> ResetPassword(ResetPasswordRequest request, CancellationToken cancellationToken)
     {
         var email = request.Email.Trim().ToLowerInvariant();
-        var user = await db.Users.SingleOrDefaultAsync(x => x.Email == email && x.IsActive, cancellationToken);
+        var user = await db.Users.SingleOrDefaultAsync(x => x.Email == email && x.IsActive && !x.IsSuspended, cancellationToken);
         if (user is null || user.PasswordResetCodeHash is null || user.PasswordResetExpiresAt <= DateTimeOffset.UtcNow || user.PasswordResetAttempts >= 5)
             return BadRequest(new ProblemDetails { Title = "The password reset code is invalid or expired." });
 
@@ -145,7 +145,7 @@ public sealed class AuthController(
     {
         var hash = tokenService.HashRefreshToken(request.RefreshToken);
         var user = await db.Users.SingleOrDefaultAsync(
-            x => x.RefreshTokenHash == hash && x.RefreshTokenExpiresAt > DateTimeOffset.UtcNow && x.IsActive,
+            x => x.RefreshTokenHash == hash && x.RefreshTokenExpiresAt > DateTimeOffset.UtcNow && x.IsActive && !x.IsSuspended,
             cancellationToken);
         if (user is null)
             return Unauthorized(new ProblemDetails { Title = "The refresh token is invalid or expired." });
@@ -371,7 +371,7 @@ public sealed class AuthController(
     }
 
     [Authorize(Roles = nameof(UserRole.LeadSchoolAdmin) + "," +
-                        nameof(UserRole.FacultyAdmin) + "," + nameof(UserRole.DepartmentAdmin) + "," + nameof(UserRole.CourseRep) + "," +
+                        nameof(UserRole.CollegeAdmin) + "," + nameof(UserRole.FacultyAdmin) + "," + nameof(UserRole.DepartmentAdmin) + "," +
                         nameof(UserRole.SuperAdmin))]
     [HttpGet("notification-preferences")]
     [HttpGet("notification-preference")]
@@ -384,7 +384,7 @@ public sealed class AuthController(
     }
 
     [Authorize(Roles = nameof(UserRole.LeadSchoolAdmin) + "," +
-                        nameof(UserRole.FacultyAdmin) + "," + nameof(UserRole.DepartmentAdmin) + "," + nameof(UserRole.CourseRep) + "," +
+                        nameof(UserRole.CollegeAdmin) + "," + nameof(UserRole.FacultyAdmin) + "," + nameof(UserRole.DepartmentAdmin) + "," +
                         nameof(UserRole.SuperAdmin))]
     [HttpPut("notification-preferences")]
     [HttpPut("notification-preference")]
@@ -413,7 +413,7 @@ public sealed class AuthController(
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
             return null;
         return await db.Users.Include(x => x.FeedPreference)
-            .SingleOrDefaultAsync(x => x.Id == userId && x.IsActive, cancellationToken);
+            .SingleOrDefaultAsync(x => x.Id == userId && x.IsActive && !x.IsSuspended, cancellationToken);
     }
 
     private async Task<UserProfileResponse> ToProfileResponse(AppUser user, CancellationToken cancellationToken)
@@ -441,14 +441,15 @@ public sealed class AuthController(
             user.FeedPreference.AllCampusFeed,
             imageUrl,
             ToAdminPermissionsResponse(user),
-            user.MustChangePassword);
+            user.MustChangePassword,
+            user.CollegeId);
     }
 
     private static UserAdminPermissionsResponse ToAdminPermissionsResponse(AppUser user) => user.Role switch
     {
         UserRole.SuperAdmin => new(true, true, true, true, true, true, true),
         UserRole.LeadSchoolAdmin => new(true, true, true, true, true, true, true),
-        UserRole.FacultyAdmin or UserRole.DepartmentAdmin or UserRole.CourseRep => new(
+        UserRole.CollegeAdmin or UserRole.FacultyAdmin or UserRole.DepartmentAdmin => new(
             user.AdminPermissions.CanCreate,
             user.AdminPermissions.CanEdit,
             user.AdminPermissions.CanPublish,

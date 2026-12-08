@@ -9,6 +9,12 @@ public sealed class Institution : Entity
     public string? State { get; set; }
     public string? Acronym { get; set; }
     public string? LogoUrl { get; set; }
+    public string? SchoolType { get; set; }
+    public string? Location { get; set; }
+    public string? ContactEmail { get; set; }
+    public string? ContactPhone { get; set; }
+    public string? RolloutScope { get; set; }
+    public string? Notes { get; set; }
     public bool IsActive { get; set; } = true;
     public bool UsesColleges { get; set; } = true;
     public bool UsesFaculties { get; set; } = true;
@@ -38,6 +44,7 @@ public sealed class AcademicCalendar : Entity
     public bool IsOfficial { get; set; } = true;
     public AcademicCalendarStatus Status { get; set; } = AcademicCalendarStatus.Published;
     public DateTimeOffset PublishedAt { get; set; }
+    public DateTimeOffset? SubmittedAt { get; set; }
     public Guid InstitutionId { get; set; }
     public Institution Institution { get; set; } = null!;
 }

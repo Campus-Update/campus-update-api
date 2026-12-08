@@ -56,7 +56,7 @@ The development database password must match `ConnectionStrings__Postgres` in yo
 
 # Foundation API additions
 
-All HTTP routes use `/api/v1`. Current roles and stable numeric values are `Student=0`, `Staff=1`, `SuperAdmin=3`, `LeadSchoolAdmin=4`, `FacultyAdmin=7`, `DepartmentAdmin=8`, and `CourseRep=9` (2, 5, and 6 are reserved). JSON returns role names and accepts either names or numeric values. `/auth/profile` includes the seven effective admin permission flags and `mustChangePassword`; administrator invitations send a single-use 24-hour password setup link instead of a reusable password by email. Development Swagger is available at `/swagger`.
+All HTTP routes use `/api/v1`. Current roles and stable numeric values are `Student=0`, `Staff=1`, `SuperAdmin=3`, `LeadSchoolAdmin=4`, `FacultyAdmin=7`, `DepartmentAdmin=8`, and `CollegeAdmin=10` (2, 5, 6, and 9 are reserved). JSON returns role names and accepts either names or numeric values. `/auth/profile` includes the seven effective admin permission flags, `collegeId`, and `mustChangePassword`; administrator invitations send a single-use 24-hour password setup link instead of a reusable password by email. Development Swagger is available at `/swagger`.
 
 | Method and route              | Access                    | Request / result                                                                                                                                       |
 | ----------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |

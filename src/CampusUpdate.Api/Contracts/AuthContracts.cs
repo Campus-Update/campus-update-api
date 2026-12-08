@@ -84,4 +84,5 @@ public sealed record UserProfileResponse(
     bool AllCampusFeed,
     string? ProfileImageUrl,
     UserAdminPermissionsResponse Permissions,
-    bool MustChangePassword);
+    bool MustChangePassword,
+    Guid? CollegeId = null);

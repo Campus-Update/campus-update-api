@@ -1,8 +1,10 @@
 # Stage 3 frontend integration
 
+For the current production contract, including CollegeAdmin, retired CourseRep, content JSON/PATCH routes, suspension, and school updates, see [production-api-contract.md](production-api-contract.md). Some historical examples below describe earlier releases.
+
 All paths below include `/api/v1`. Use the team's staging or production API base URL. Every operation requires a bearer access token unless described as a scheduler operation.
 
-`UserRole` keeps stable numeric assignments (`Student=0`, `Staff=1`, `SuperAdmin=3`, `LeadSchoolAdmin=4`, `FacultyAdmin=7`, `DepartmentAdmin=8`, `CourseRep=9`; 2, 5, and 6 are reserved). To preserve current mobile-client behavior, JSON responses serialize role names; request payloads accept either the role name or its numeric value. OpenAPI documents the names and numeric mapping.
+`UserRole` keeps stable numeric assignments (`Student=0`, `Staff=1`, `SuperAdmin=3`, `LeadSchoolAdmin=4`, `FacultyAdmin=7`, `DepartmentAdmin=8`, `CollegeAdmin=10`; 2, 5, 6, and 9 are reserved). To preserve current mobile-client behavior, JSON responses serialize role names; request payloads accept either the role name or its numeric value. OpenAPI documents the names and numeric mapping.
 
 `GET /api/v1/auth/profile` returns a `permissions` object with `canCreate`, `canEdit`, `canPublish`, `canManage`, `canPublishInstitutionWide`, `canPublishUrgent`, and `canBroadcastEmergency`, plus `mustChangePassword`. Login and refresh responses also include `mustChangePassword`. Student and Staff permission values are false; scoped admin permissions come from the stored grants, while LeadSchoolAdmin and SuperAdmin receive their effective broad permissions.
 

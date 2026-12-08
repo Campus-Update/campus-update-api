@@ -20,7 +20,7 @@ public sealed class MediaController(CampusUpdateDbContext db, IMediaStorage stor
     private const long MaxImageBytes = 5 * 1024 * 1024;
     private const long MaxPdfBytes = 10 * 1024 * 1024;
 
-    [Authorize(Roles = "LeadSchoolAdmin,FacultyAdmin,DepartmentAdmin,CourseRep,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,CollegeAdmin,FacultyAdmin,DepartmentAdmin,SuperAdmin")]
     [HttpPost("content/{contentId:guid}")]
     [RequestSizeLimit(MaxPdfBytes)]
     public async Task<ActionResult<MediaUploadResponse>> Upload(Guid contentId, IFormFile file, CancellationToken cancellationToken)
@@ -36,7 +36,7 @@ public sealed class MediaController(CampusUpdateDbContext db, IMediaStorage stor
         if (content is null) return NotFound();
         if (!user.Role.CanManageContent(content.Type)) return Forbid();
         if (user.Role != UserRole.SuperAdmin && content.Audiences.Any(x => x.InstitutionId != user.InstitutionId)) return Forbid();
-        if (user.Role is UserRole.FacultyAdmin or UserRole.DepartmentAdmin or UserRole.CourseRep)
+        if (user.Role is UserRole.CollegeAdmin or UserRole.FacultyAdmin or UserRole.DepartmentAdmin)
         {
             if (!user.AdminPermissions.CanEdit || content.Audiences.Any(a => !CanAccess(user, a))) return Forbid();
         }
@@ -58,21 +58,23 @@ public sealed class MediaController(CampusUpdateDbContext db, IMediaStorage stor
     public async Task<ActionResult<MediaUploadResponse>> Download(Guid attachmentId, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)) return Unauthorized();
-        var user = await db.Users.AsNoTracking().Include(x => x.FeedPreference).SingleOrDefaultAsync(x => x.Id == userId && x.IsActive, cancellationToken);
+        var user = await db.Users.AsNoTracking().Include(x => x.FeedPreference).Include(x => x.Faculty)
+            .SingleOrDefaultAsync(x => x.Id == userId && x.IsActive, cancellationToken);
         var attachment = await db.ContentAttachments.AsNoTracking().Include(x => x.ContentItem).ThenInclude(x => x.Audiences).SingleOrDefaultAsync(x => x.Id == attachmentId, cancellationToken);
         if (user is null) return Unauthorized();
         if (attachment is null) return NotFound();
+        var userCollegeId = user.CollegeId ?? user.Faculty?.CollegeId;
         var visible = user.Role == UserRole.SuperAdmin ||
             (user.Role.IsInstitutionAdministrator() && user.Role.CanManageContent(attachment.ContentItem.Type) &&
-             attachment.ContentItem.Audiences.Any(a => CanAccess(user, a))) ||
+             attachment.ContentItem.Audiences.Any() && attachment.ContentItem.Audiences.All(a => CanAccess(user, a))) ||
             (attachment.ContentItem.Status == ContentStatus.Published && attachment.ContentItem.Audiences.Any(a =>
                 a.InstitutionId == user.InstitutionId &&
                 (a.TargetAudience == TargetAudience.All || (a.TargetAudience == TargetAudience.Students && user.Role == UserRole.Student) || (a.TargetAudience == TargetAudience.Staff && user.Role == UserRole.Staff)) &&
-                (user.FeedPreference.AllCampusFeed ||
-                 ((a.FacultyId == null || a.FacultyId == user.FacultyId) &&
+                ((a.CollegeId == null || a.CollegeId == userCollegeId) &&
+                  (a.FacultyId == null || a.FacultyId == user.FacultyId) &&
                   (a.DepartmentId == null || a.DepartmentId == user.DepartmentId) &&
                   (a.ProgrammeId == null || a.ProgrammeId == user.ProgrammeId) &&
-                  (a.AcademicLevelId == null || a.AcademicLevelId == user.AcademicLevelId)))));
+                  (a.AcademicLevelId == null || a.AcademicLevelId == user.AcademicLevelId))));
 
         if (!visible) return NotFound();
         var url = await storage.CreateDownloadUrlAsync(attachment.Url, TimeSpan.FromMinutes(15), cancellationToken);
@@ -82,10 +84,8 @@ public sealed class MediaController(CampusUpdateDbContext db, IMediaStorage stor
     private static bool CanAccess(AppUser user, ContentAudience audience) =>
         audience.InstitutionId == user.InstitutionId &&
         (user.Role == UserRole.LeadSchoolAdmin ||
-         (user.Role != UserRole.CourseRep && user.AdminPermissions.CanPublishInstitutionWide) ||
-         (user.Role == UserRole.FacultyAdmin && audience.FacultyId == user.FacultyId) ||
-         (user.Role == UserRole.DepartmentAdmin &&
-          audience.FacultyId == user.FacultyId && audience.DepartmentId == user.DepartmentId) ||
-         (user.Role == UserRole.CourseRep && audience.DepartmentId == user.DepartmentId &&
-          audience.ProgrammeId == user.ProgrammeId && audience.AcademicLevelId == user.AcademicLevelId));
+         (user.Role == UserRole.CollegeAdmin && user.CollegeId != null && audience.CollegeId == user.CollegeId) ||
+         (user.Role == UserRole.FacultyAdmin && user.FacultyId != null && audience.FacultyId == user.FacultyId) ||
+         (user.Role == UserRole.DepartmentAdmin && user.DepartmentId != null &&
+          audience.FacultyId == user.FacultyId && audience.DepartmentId == user.DepartmentId));
 }

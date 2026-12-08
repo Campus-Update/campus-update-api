@@ -10,7 +10,7 @@ namespace CampusUpdate.Api.Controllers;
 
 [ApiController]
 [Authorize(Roles = nameof(UserRole.LeadSchoolAdmin) + "," +
-                    nameof(UserRole.FacultyAdmin) + "," + nameof(UserRole.DepartmentAdmin) + "," + nameof(UserRole.CourseRep) + "," +
+                    nameof(UserRole.CollegeAdmin) + "," + nameof(UserRole.FacultyAdmin) + "," + nameof(UserRole.DepartmentAdmin) + "," +
                     nameof(UserRole.SuperAdmin))]
 [Route("api/v1/institution")]
 public sealed class InstitutionStatsController(CampusUpdateDbContext db) : ControllerBase
