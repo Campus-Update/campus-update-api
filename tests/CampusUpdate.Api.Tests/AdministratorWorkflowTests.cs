@@ -116,7 +116,7 @@ public sealed class AdministratorWorkflowTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, openApiResponse.StatusCode);
         var openApiDocument = await openApiResponse.Content.ReadAsStringAsync();
         Assert.Contains("/api/v1/admin/administrators", openApiDocument, StringComparison.Ordinal);
-        Assert.Contains("/api/v1/content/pending-approval", openApiDocument, StringComparison.Ordinal);
+        Assert.DoesNotContain("/api/v1/content/pending-approval", openApiDocument, StringComparison.Ordinal);
         Assert.Contains("/api/v1/emergency-alerts", openApiDocument, StringComparison.Ordinal);
         Assert.Contains("/api/v1/calendar/{id}/unpublish", openApiDocument, StringComparison.Ordinal);
         Assert.Contains("/api/v1/institution/stats/registrations-by-department", openApiDocument, StringComparison.Ordinal);
@@ -132,7 +132,7 @@ public sealed class AdministratorWorkflowTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var document = await response.Content.ReadAsStringAsync();
         Assert.Contains("/api/v1/admin/administrators", document, StringComparison.Ordinal);
-        Assert.Contains("/api/v1/content/pending-approval", document, StringComparison.Ordinal);
+        Assert.DoesNotContain("/api/v1/content/pending-approval", document, StringComparison.Ordinal);
         Assert.Contains("/api/v1/emergency-alerts", document, StringComparison.Ordinal);
         Assert.Contains("/api/v1/calendar/{id}/unpublish", document, StringComparison.Ordinal);
         Assert.Contains("/api/v1/institution/stats/registrations-by-department", document, StringComparison.Ordinal);
@@ -416,6 +416,28 @@ public sealed class AdministratorWorkflowTests : IDisposable
         Assert.Equal(HttpStatusCode.Forbidden,
             (await _client.PostAsJsonAsync("/api/v1/emergency-alerts",
                 new CreateEmergencyAlertRequest("Unauthorized", "Not permitted."))).StatusCode);
+    }
+
+    [Fact]
+    public async Task EmergencyAlertTargetsOnlyRequestedRoleAndRejectsForeignScope()
+    {
+        var (studentId, _) = _factory.AddUser(UserRole.Student);
+        var (staffId, _) = _factory.AddUser(UserRole.Staff);
+        Login(UserRole.LeadSchoolAdmin);
+        var created = await _client.PostAsJsonAsync("/api/v1/emergency-alerts",
+            new CreateEmergencyAlertRequest("Student alert", "Students only")
+            { TargetAudience = TargetAudience.Students });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var alert = await created.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+        Assert.True(await db.UserNotifications.AnyAsync(x => x.ContentItemId == alert!.Id && x.UserId == studentId));
+        Assert.False(await db.UserNotifications.AnyAsync(x => x.ContentItemId == alert!.Id && x.UserId == staffId));
+
+        var rejected = await _client.PostAsJsonAsync("/api/v1/emergency-alerts",
+            new CreateEmergencyAlertRequest("Foreign scope", "Not allowed")
+            { FacultyId = _factory.ForeignFacultyId });
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
     }
 
     private void Login(UserRole role, bool canPublishInstitutionWide = false)

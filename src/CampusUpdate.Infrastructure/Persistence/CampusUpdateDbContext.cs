@@ -138,6 +138,9 @@ public sealed class CampusUpdateDbContext(DbContextOptions<CampusUpdateDbContext
         {
             entity.Property(x => x.Name).HasMaxLength(50);
             entity.HasIndex(x => new { x.ProgrammeId, x.Name }).IsUnique();
+            entity.HasIndex(x => new { x.InstitutionId, x.Name }).IsUnique().HasFilter("\"ProgrammeId\" IS NULL");
+            entity.HasOne(x => x.Institution).WithMany(x => x.Levels).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Programme).WithMany(x => x.Levels).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<AcademicCalendar>(entity =>

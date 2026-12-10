@@ -42,8 +42,9 @@ internal static class AcademicHierarchyValidator
         if (programmeId is not null && (departmentId is null || !await db.Programmes.AnyAsync(
                 x => x.Id == programmeId && x.DepartmentId == departmentId && x.IsActive, cancellationToken)))
             return false;
-        if (academicLevelId is not null && (programmeId is null || !await db.AcademicLevels.AnyAsync(
-                x => x.Id == academicLevelId && x.ProgrammeId == programmeId && x.IsActive, cancellationToken)))
+        if (academicLevelId is not null && !await db.AcademicLevels.AnyAsync(
+                x => x.Id == academicLevelId && x.InstitutionId == institutionId &&
+                    x.ProgrammeId == programmeId && x.IsActive, cancellationToken))
             return false;
         return true;
     }

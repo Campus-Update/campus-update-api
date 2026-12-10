@@ -53,6 +53,7 @@ public sealed class CoreSchemaTests
             ]
         };
 
+        institution.Faculties.Single().Departments.Single().Programmes.Single().Levels.Single().Institution = institution;
         db.Institutions.Add(institution);
         await db.SaveChangesAsync();
 

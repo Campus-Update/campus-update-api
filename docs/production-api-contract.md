@@ -1,5 +1,15 @@
 # Production API contract: content, schools, and scoped administration
 
+## School-wide levels and emergency alerts
+
+`POST /admin/schools/{institutionId}/structure/levels` accepts `{ "name": "100 level", "sortOrder": 100 }` without `parentId`. Such a level belongs to the institution and appears in the top-level `levels` array of school and institution responses. The optional `parentId` remains supported for existing programme-linked levels. `PUT /admin/schools/{institutionId}/structure/levels/{id}` uses the same `parentId` value (or omits it for a school-wide level). A programme is not required to use academic levels.
+
+`POST /emergency-alerts` accepts `targetAudience` (`All`, `Students`, or `Staff`) and optional `collegeId`, `facultyId`, `departmentId`, `programmeId`, and `academicLevelId`. The API derives missing parent scope IDs, validates that each belongs to the sender's active institution, and computes recipients itself. `All` targets students and staff; omitted targeting preserves that behavior. Only LeadSchoolAdmin and SuperAdmin may call this endpoint.
+
+The content approval flow is retired. `GET /content/pending-approval` is removed, and Draft content publishes directly with `PATCH /content/{id}/status` and `{ "status": "Published" }`. `PendingApproval` remains a reserved historic content status value and cannot be requested as a new transition.
+
+CollegeAdmin is scoped to one active college, not to the whole institution. `POST /admin/administrators` requires `role: "CollegeAdmin"`, the institution ID, and `collegeId` from that institution's school structure. `facultyId` alone is not a valid CollegeAdmin assignment.
+
 All routes below are prefixed with `/api/v1` and require a bearer token unless stated otherwise. The OpenAPI documents at `/openapi/v1.json` and `/swagger/v1/swagger.json` use the response schemas returned by the API.
 
 ## Roles and scope
