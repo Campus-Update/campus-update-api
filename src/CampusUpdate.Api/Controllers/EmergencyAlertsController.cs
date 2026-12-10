@@ -63,7 +63,7 @@ public sealed class EmergencyAlertsController(
                 .SingleOrDefaultAsync(x => x.Id == departmentId && x.InstitutionId == sender.InstitutionId && x.IsActive, cancellationToken);
             if (department is null || (facultyId is not null && facultyId != department.FacultyId))
                 return BadRequest(new ProblemDetails { Title = "The selected department is outside this institution or scope." });
-            facultyId = department.FacultyId;
+            facultyId = sender.Institution.UsesFaculties ? department.FacultyId : null;
         }
         if (facultyId is not null)
         {
@@ -71,7 +71,7 @@ public sealed class EmergencyAlertsController(
                 .SingleOrDefaultAsync(x => x.Id == facultyId && x.InstitutionId == sender.InstitutionId && x.IsActive, cancellationToken);
             if (faculty is null || (collegeId is not null && collegeId != faculty.CollegeId))
                 return BadRequest(new ProblemDetails { Title = "The selected faculty is outside this institution or scope." });
-            collegeId = faculty.CollegeId;
+            collegeId = sender.Institution.UsesColleges ? faculty.CollegeId : null;
         }
         if (!await AcademicHierarchyValidator.IsValidAsync(db, sender.InstitutionId, facultyId,
                 departmentId, programmeId, request.AcademicLevelId, cancellationToken, collegeId))
