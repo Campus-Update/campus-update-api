@@ -538,6 +538,9 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid>("InstitutionId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -546,7 +549,7 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
-                    b.Property<Guid>("ProgrammeId")
+                    b.Property<Guid?>("ProgrammeId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("SortOrder")
@@ -556,6 +559,10 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("InstitutionId", "Name")
+                        .IsUnique()
+                        .HasFilter("\"ProgrammeId\" IS NULL");
 
                     b.HasIndex("ProgrammeId", "Name")
                         .IsUnique();
@@ -1209,11 +1216,18 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("CampusUpdate.Domain.Schools.AcademicLevel", b =>
                 {
+                    b.HasOne("CampusUpdate.Domain.Schools.Institution", "Institution")
+                        .WithMany("Levels")
+                        .HasForeignKey("InstitutionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("CampusUpdate.Domain.Schools.Programme", "Programme")
                         .WithMany("Levels")
                         .HasForeignKey("ProgrammeId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Institution");
 
                     b.Navigation("Programme");
                 });
@@ -1404,6 +1418,8 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.Navigation("Departments");
 
                     b.Navigation("Faculties");
+
+                    b.Navigation("Levels");
                 });
 
             modelBuilder.Entity("CampusUpdate.Domain.Schools.Programme", b =>

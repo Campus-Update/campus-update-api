@@ -38,6 +38,8 @@ public static class DevelopmentSeeder
             Faculties = [faculty]
         };
         department.Institution = institution;
+        foreach (var academicLevel in programme.Levels)
+            academicLevel.Institution = institution;
         db.Institutions.Add(institution);
         var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<AppUser>>();
         AppUser CreateUser(string email, UserRole role)

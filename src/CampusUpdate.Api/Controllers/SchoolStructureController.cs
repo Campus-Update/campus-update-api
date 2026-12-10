@@ -45,8 +45,6 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
         if (school is null) return NotFound();
         if (request.UsesColleges == true && request.UsesFaculties != true)
             return BadRequest(new ProblemDetails { Title = "Colleges require faculties to be in use." });
-        if (request.UsesAcademicLevels == true && request.UsesDepartments != true)
-            return BadRequest(new ProblemDetails { Title = "Academic levels require departments and programmes to be in use." });
 
         var previous = SchoolStructureResponses.Settings(school);
         school.UsesColleges = request.UsesColleges!.Value;
@@ -107,10 +105,10 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
                 db.Programmes.Add(programme); id = programme.Id;
                 break;
             case "levels":
-                if (request.ParentId is null || !await db.Programmes.AnyAsync(x => x.Id == request.ParentId && x.Department.InstitutionId == institutionId && x.IsActive, cancellationToken))
-                    return BadRequest("An active parent programme is required.");
-                if (await db.AcademicLevels.AnyAsync(x => x.ProgrammeId == request.ParentId && x.Name == name, cancellationToken)) return Conflict("Level already exists.");
-                var level = new AcademicLevel { ProgrammeId = request.ParentId.Value, Name = name, SortOrder = request.SortOrder, IsActive = request.IsActive };
+                if (request.ParentId is not null && !await db.Programmes.AnyAsync(x => x.Id == request.ParentId && x.Department.InstitutionId == institutionId && x.IsActive, cancellationToken))
+                    return BadRequest("The parent programme is invalid or inactive.");
+                if (await db.AcademicLevels.AnyAsync(x => x.InstitutionId == institutionId && x.ProgrammeId == request.ParentId && x.Name == name, cancellationToken)) return Conflict("Level already exists.");
+                var level = new AcademicLevel { InstitutionId = institutionId, ProgrammeId = request.ParentId, Name = name, SortOrder = request.SortOrder, IsActive = request.IsActive };
                 db.AcademicLevels.Add(level); id = level.Id;
                 break;
             default:
@@ -161,10 +159,10 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
                 programme.Name = name; programme.Code = code; programme.IsActive = request.IsActive;
                 break;
             case "levels":
-                var level = await db.AcademicLevels.SingleOrDefaultAsync(x => x.Id == id && x.Programme.Department.InstitutionId == institutionId, cancellationToken);
+                var level = await db.AcademicLevels.SingleOrDefaultAsync(x => x.Id == id && x.InstitutionId == institutionId, cancellationToken);
                 if (level is null) return NotFound();
                 if (request.ParentId != level.ProgrammeId) return BadRequest("Moving a level is not supported.");
-                if (await db.AcademicLevels.AnyAsync(x => x.Id != id && x.ProgrammeId == level.ProgrammeId && x.Name == name, cancellationToken)) return Conflict("Level already exists.");
+                if (await db.AcademicLevels.AnyAsync(x => x.Id != id && x.InstitutionId == institutionId && x.ProgrammeId == level.ProgrammeId && x.Name == name, cancellationToken)) return Conflict("Level already exists.");
                 level.Name = name; level.SortOrder = request.SortOrder; level.IsActive = request.IsActive;
                 break;
             default:

@@ -227,8 +227,6 @@ public sealed class AccessControlTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, (await _client.PutAsJsonAsync(url,
             new { usesColleges = true, usesFaculties = false, usesDepartments = true, usesAcademicLevels = true })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await _client.PutAsJsonAsync(url,
-            new { usesColleges = false, usesFaculties = false, usesDepartments = false, usesAcademicLevels = true })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await _client.PutAsJsonAsync(url,
             new { usesColleges = false, usesFaculties = false })).StatusCode);
         Assert.Equal(new SchoolStructureSettingsResponse(true, true, true, true),
             await _client.GetFromJsonAsync<SchoolStructureSettingsResponse>(url, JsonOptions));
@@ -237,6 +235,20 @@ public sealed class AccessControlTests : IDisposable
         Assert.Equal(HttpStatusCode.Forbidden, (await _client.GetAsync(url)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await _client.PutAsJsonAsync(url,
             new { usesColleges = false, usesFaculties = false, usesDepartments = true, usesAcademicLevels = false })).StatusCode);
+    }
+
+    [Fact]
+    public async Task SchoolWideAcademicLevelCanBeCreatedWithoutProgramme()
+    {
+        Login(UserRole.SuperAdmin);
+        var url = $"/api/v1/admin/schools/{_factory.SchoolId}/structure/levels";
+        var created = await _client.PostAsJsonAsync(url, new { name = "100 level", sortOrder = 100 });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var school = await _client.GetFromJsonAsync<InstitutionAdminResponse>(
+            $"/api/v1/institutions/{_factory.SchoolId}", JsonOptions);
+        Assert.Contains(school!.Levels, level => level.Name == "100 level");
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await _client.PostAsJsonAsync(url, new { name = "100 level", sortOrder = 100 })).StatusCode);
     }
 
     [Fact]
