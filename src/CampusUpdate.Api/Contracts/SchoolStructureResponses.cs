@@ -10,6 +10,7 @@ public static class SchoolStructureResponses
 
     public static IQueryable<Institution> WithStructure(this IQueryable<Institution> institutions) => institutions
         .Include(x => x.Colleges)
+        .Include(x => x.Levels)
         .Include(x => x.Faculties).ThenInclude(x => x.Departments).ThenInclude(x => x.Programmes).ThenInclude(x => x.Levels)
         .Include(x => x.Departments).ThenInclude(x => x.Programmes).ThenInclude(x => x.Levels)
         .AsSplitQuery();
@@ -18,6 +19,7 @@ public static class SchoolStructureResponses
         school.Id, school.Name, school.Slug, school.Acronym, school.LogoUrl,
         school.UsesFaculties ? Faculties(school, activeOnly: true, respectSettings: true) : [])
     {
+        Levels = school.UsesAcademicLevels ? Levels(school, activeOnly: true) : [],
         Colleges = school.UsesColleges ? Colleges(school, activeOnly: true) : [],
         Departments = school.UsesDepartments ? DirectDepartments(school, activeOnly: true, respectSettings: true) : [],
         StructureSettings = Settings(school)
@@ -27,10 +29,17 @@ public static class SchoolStructureResponses
         school.Id, school.Name, school.Slug, school.Acronym, school.LogoUrl,
         school.IsActive, Faculties(school, activeOnly: false))
     {
+        Levels = Levels(school, activeOnly: false),
         Colleges = Colleges(school, activeOnly: false),
         Departments = DirectDepartments(school, activeOnly: false),
         StructureSettings = Settings(school)
     };
+
+    public static AcademicLevelResponse[] Levels(Institution school, bool activeOnly) => school.Levels
+        .Where(level => level.ProgrammeId == null && (!activeOnly || level.IsActive))
+        .OrderBy(level => level.SortOrder).ThenBy(level => level.Name)
+        .Select(level => new AcademicLevelResponse(level.Id, level.Name, level.SortOrder)
+        { IsActive = level.IsActive }).ToArray();
 
     public static CollegeResponse[] Colleges(Institution school, bool activeOnly) => school.Colleges
         .Where(x => !activeOnly || x.IsActive)

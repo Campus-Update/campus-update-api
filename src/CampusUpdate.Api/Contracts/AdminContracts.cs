@@ -92,6 +92,7 @@ public sealed record AdminSchoolDetailResponse(
     int LiveContentCount,
     IReadOnlyCollection<FacultyResponse> Faculties)
 {
+    public IReadOnlyCollection<AcademicLevelResponse> Levels { get; init; } = [];
     public IReadOnlyCollection<CollegeResponse> Colleges { get; init; } = [];
     public IReadOnlyCollection<DepartmentResponse> Departments { get; init; } = [];
     public SchoolStructureSettingsResponse StructureSettings { get; init; } = new(true, true, true, true);

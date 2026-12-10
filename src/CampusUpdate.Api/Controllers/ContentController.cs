@@ -141,43 +141,6 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         return Ok(await AddSignedImageUrlsAsync(items, cancellationToken));
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]
-    [HttpGet("pending-approval")]
-    public async Task<ActionResult<IReadOnlyCollection<ContentResponse>>> GetPendingApproval(
-        [FromQuery] Guid? institutionId,
-        [FromQuery] ContentType? type,
-        CancellationToken cancellationToken)
-    {
-        var user = await CurrentUser(cancellationToken);
-        if (user is null) return Unauthorized();
-        if (user.Role == UserRole.LeadSchoolAdmin)
-        {
-            if (institutionId.HasValue && institutionId != user.InstitutionId) return Forbid();
-            institutionId = user.InstitutionId;
-        }
-
-        var query = db.ContentItems.AsNoTracking()
-            .Where(x => x.Status == ContentStatus.PendingApproval);
-        if (institutionId.HasValue)
-            query = query.Where(x => x.Audiences.Any(a => a.InstitutionId == institutionId.Value));
-        if (type.HasValue)
-            query = query.Where(x => x.Type == type.Value);
-
-        var items = await query.OrderByDescending(x => x.CreatedAt)
-            .ThenBy(x => x.Id)
-            .Select(x => new ContentResponse(
-                x.Id, x.Title, x.Body, x.Type, x.Status, x.Urgency, x.SourceType, x.SourceName,
-                x.PublishedAt, x.Category,
-                db.ContentViews.Count(v => v.ContentItemId == x.Id),
-                db.UserNotifications.Count(n => n.ContentItemId == x.Id && n.OpenedAt != null),
-                db.ContentViews.Count(v => v.ContentItemId == x.Id),
-                x.EventStartsAt, x.EventEndsAt, x.EventLocation, x.RegistrationUrl, x.SponsorName,
-                x.TargetUrl, x.CreatedAt, x.UpdatedAt, x.CoverImageUrl, x.IsEmergencyAlert,
-                x.AdvertiserEmail, x.AdvertiserPhone, x.CampaignStartsAt, x.CampaignEndsAt))
-            .ToListAsync(cancellationToken);
-        return Ok(await AddSignedImageUrlsAsync(items, cancellationToken));
-    }
-
     [Authorize(Roles = "LeadSchoolAdmin,CollegeAdmin,FacultyAdmin,DepartmentAdmin,SuperAdmin")]
     [HttpPut("{id:guid}")]
     [HttpPatch("{id:guid}")]

@@ -91,7 +91,15 @@ public sealed record ChangeContentStatusRequest(ContentStatus Status);
 public sealed record CreateEmergencyAlertRequest(
     [Required, MaxLength(250)] string Title,
     [Required] string Body,
-    string? Summary = null);
+    string? Summary = null)
+{
+    public TargetAudience TargetAudience { get; init; } = TargetAudience.All;
+    public Guid? CollegeId { get; init; }
+    public Guid? FacultyId { get; init; }
+    public Guid? DepartmentId { get; init; }
+    public Guid? ProgrammeId { get; init; }
+    public Guid? AcademicLevelId { get; init; }
+}
 
 public sealed record ContentResponse(
     Guid Id,

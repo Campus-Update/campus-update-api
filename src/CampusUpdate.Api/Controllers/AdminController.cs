@@ -132,6 +132,7 @@ public sealed class AdminController(
         return Ok(new AdminSchoolDetailResponse(school.Id, school.Name, school.Slug, school.State, school.Acronym,
             school.LogoUrl, school.IsActive, studentCount, staffCount, adminCount, liveContentCount, faculties)
         {
+            Levels = SchoolStructureResponses.Levels(school, activeOnly: false),
             Colleges = SchoolStructureResponses.Colleges(school, activeOnly: false),
             Departments = SchoolStructureResponses.DirectDepartments(school, activeOnly: false),
             StructureSettings = SchoolStructureResponses.Settings(school),
