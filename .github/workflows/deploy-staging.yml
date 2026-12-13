@@ -34,6 +34,22 @@ jobs:
         with:
           project_id: campus-update-514514
 
+      - name: Check staging email configuration
+        run: |
+          gcloud run services describe campus-update-api-staging \
+            --region us-east1 --project campus-update-514514 --format=json > /tmp/staging-service.json
+          python3 - <<'PY'
+          import json
+
+          with open('/tmp/staging-service.json', encoding='utf-8') as source:
+              service = json.load(source)
+          containers = service.get('spec', {}).get('template', {}).get('spec', {}).get('containers', [])
+          values = {item['name']: item for container in containers for item in container.get('env', [])}
+          for key in ('Email__ApiKey', 'Email__From', 'Email__PasswordResetUrl'):
+              item = values.get(key, {})
+              print(f'{key} configured: {bool(item.get("value") or item.get("valueFrom"))}')
+          PY
+
       - name: Build remotely and deploy staging
         run: >-
           gcloud run deploy campus-update-api-staging
@@ -46,4 +62,5 @@ jobs:
           --concurrency 20
           --timeout 300
           --port 8080
+          --update-env-vars Email__PasswordResetUrl=https://campusupdateschooladmintest.netlify.app/reset-password
           --quiet
