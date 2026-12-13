@@ -1117,7 +1117,7 @@ public sealed class AccessControlTests : IDisposable
     {
         var (studentId, _) = _factory.AddUser(UserRole.Student);
         _factory.AddUser(UserRole.Staff);
-        _factory.AddUser(UserRole.LeadSchoolAdmin);
+        var (leadId, _) = _factory.AddUser(UserRole.LeadSchoolAdmin);
         var lastActive = DateTimeOffset.UtcNow.AddMinutes(-5);
         using (var scope = _factory.Services.CreateScope())
         {
@@ -1155,6 +1155,12 @@ public sealed class AccessControlTests : IDisposable
         Assert.Equal(studentId, listedStudent.Id);
         Assert.Equal("School A", listedStudent.InstitutionName);
         Assert.Equal(lastActive, listedStudent.LastActiveAt);
+
+        var leads = await _client.GetFromJsonAsync<AdminUserPageResponse>(
+            $"/api/v1/admin/lead-administrators?institutionId={_factory.SchoolId}", JsonOptions);
+        Assert.NotNull(leads);
+        Assert.Equal(1, leads.TotalCount);
+        Assert.Equal(leadId, Assert.Single(leads.Items).Id);
     }
 
     [Fact]

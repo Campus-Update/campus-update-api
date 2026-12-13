@@ -146,6 +146,16 @@ public sealed class AdminController(
         });
     }
 
+    [HttpGet("lead-administrators")]
+    public Task<ActionResult<AdminUserPageResponse>> GetLeadAdministrators(
+        [FromQuery] Guid? institutionId,
+        [FromQuery] bool? isActive,
+        [FromQuery] string? search,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default) =>
+        GetUsers(institutionId, UserRole.LeadSchoolAdmin, isActive, search, page, pageSize, cancellationToken);
+
     [HttpGet("users")]
     public async Task<ActionResult<AdminUserPageResponse>> GetUsers(
         [FromQuery] Guid? institutionId,
