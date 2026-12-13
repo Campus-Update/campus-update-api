@@ -38,6 +38,8 @@ SuperAdmin uses `PUT /admin/schools/{id}` to update school name, slug, state, ac
 
 `PATCH /admin/users/{id}/suspension` takes `{"isSuspended":true,"reason":"..."}`; a reason is required on suspension. The response and user list include `isSuspended`, `suspensionReason`, and `suspendedAt`. Suspension invalidates current access and refresh tokens and creates an audit entry. `PATCH /admin/users/{id}` changes only Student/Staff role and active state; `PUT /admin/users/{id}` replaces their editable fields. Admin roles are managed through the initial Lead and scoped-administrator routes. User list items include `institutionName`, `createdAt`, and nullable `lastActiveAt`.
 
+`DELETE /admin/users/{id}` soft-deletes a non-SuperAdmin account. It disables sign-in, revokes refresh tokens and active device registrations, hides the account from user and administrator lists, and preserves authored content, notifications, and audit history. SuperAdmins cannot delete their own account or another SuperAdmin.
+
 Calendar responses include `createdAt`, nullable `submittedAt`, and `publishedAt`. `submittedAt` is set when `POST /calendar/{id}/submit` moves a Draft into PendingApproval; it is null for an unsubmitted Draft. These fields are available to the approval UI without a separate lookup.
 
 SuperAdmin can submit a calendar for an institution through the same submit route.
