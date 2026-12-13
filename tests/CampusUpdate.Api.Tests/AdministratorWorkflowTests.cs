@@ -30,6 +30,41 @@ public sealed class AdministratorWorkflowTests : IDisposable
         _factory.Seed();
     }
 
+    [Theory]
+    [InlineData("/api/v1/admin/administrators")]
+    [InlineData("/api/v1/admin/administrators/invite")]
+    public async Task SuperAdminCanInviteCollegeAdminInAnotherInstitution(string route)
+    {
+        var college = new College
+        {
+            Name = "Other school college",
+            Code = "OTHER",
+            InstitutionId = _factory.OtherSchoolId
+        };
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            db.Colleges.Add(college);
+            await db.SaveChangesAsync();
+        }
+
+        Login(UserRole.SuperAdmin);
+        var response = await _client.PostAsJsonAsync(route,
+            new CreateInstitutionAdministratorRequest(
+                "college-admin@example.test", null, "College", "Admin",
+                _factory.OtherSchoolId, UserRole.CollegeAdmin, CollegeId: college.Id));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<InstitutionAdministratorResponse>(JsonOptions);
+        Assert.Equal(UserRole.CollegeAdmin, created!.Role);
+        Assert.Equal(_factory.OtherSchoolId, created.InstitutionId);
+        Assert.Equal(college.Id, created.CollegeId);
+        Assert.Equal(1, _factory.EmailSender.AdministratorInvitationSendCount);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await _client.PatchAsJsonAsync($"/api/v1/admin/administrators/{created.Id}",
+                new UpdateInstitutionAdministratorRequest(IsActive: false))).StatusCode);
+    }
+
     [Fact]
     public async Task LeadSchoolAdminCanManageDelegatedAdministratorsInOwnInstitution()
     {
