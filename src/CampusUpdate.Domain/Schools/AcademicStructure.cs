@@ -16,6 +16,7 @@ public sealed class Institution : Entity
     public string? RolloutScope { get; set; }
     public string? Notes { get; set; }
     public bool IsActive { get; set; } = true;
+    public bool IsPubliclyListed { get; set; } = true;
     public bool UsesColleges { get; set; } = true;
     public bool UsesFaculties { get; set; } = true;
     public bool UsesDepartments { get; set; } = true;
