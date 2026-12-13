@@ -288,7 +288,8 @@ public sealed class AdminController(
             ContactPhone = request.ContactPhone?.Trim(),
             RolloutScope = request.RolloutScope?.Trim(),
             Notes = request.Notes?.Trim(),
-            IsActive = request.IsActive
+            IsActive = request.IsActive,
+            IsPubliclyListed = request.IsPubliclyListed
         };
         db.Institutions.Add(school);
         Audit("SchoolCreated", school.Id, school.Id, new { school.Name, school.Slug, school.State, school.IsActive });
@@ -327,6 +328,8 @@ public sealed class AdminController(
     {
         var school = await db.Institutions.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (school is null) return NotFound();
+        if (request.IsActive == false && await HasActiveSuperAdmin(id, cancellationToken))
+            return Conflict(new ProblemDetails { Title = "The platform administrator institution must remain active." });
         if (request.Slug is not null && !System.Text.RegularExpressions.Regex.IsMatch(request.Slug,
                 "^[a-z0-9]+(?:-[a-z0-9]+)*$"))
             return BadRequest(new ProblemDetails { Title = "Slug must contain lowercase letters, numbers, and single hyphens." });
@@ -344,6 +347,7 @@ public sealed class AdminController(
         if (request.RolloutScope is not null) school.RolloutScope = request.RolloutScope.Trim();
         if (request.Notes is not null) school.Notes = request.Notes.Trim();
         if (request.IsActive.HasValue) school.IsActive = request.IsActive.Value;
+        if (request.IsPubliclyListed.HasValue) school.IsPubliclyListed = request.IsPubliclyListed.Value;
         Audit("SchoolUpdated", id, id, new { school.Name, school.Slug, school.Acronym, school.IsActive });
         await db.SaveChangesAsync(cancellationToken);
         return Ok(ToSchoolResponse(school));
@@ -354,6 +358,8 @@ public sealed class AdminController(
     {
         var school = await db.Institutions.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (school is null) return NotFound();
+        if (await HasActiveSuperAdmin(id, cancellationToken))
+            return Conflict(new ProblemDetails { Title = "The platform administrator institution must remain active." });
         school.IsActive = false;
         Audit("SchoolArchived", id, id, new { school.Name, school.Slug });
         await db.SaveChangesAsync(cancellationToken);
@@ -366,6 +372,8 @@ public sealed class AdminController(
     {
         var school = await db.Institutions.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (school is null) return NotFound();
+        if (!request.IsActive && await HasActiveSuperAdmin(id, cancellationToken))
+            return Conflict(new ProblemDetails { Title = "The platform administrator institution must remain active." });
         var previousActive = school.IsActive;
         school.IsActive = request.IsActive;
         Audit("SchoolStatusUpdated", id, id, new { previousActive, school.IsActive });
@@ -517,6 +525,10 @@ public sealed class AdminController(
         user.Id, user.Email, user.Role, user.InstitutionId, user.IsActive, user.FirstName, user.LastName,
         user.IsSuspended, user.SuspensionReason, user.SuspendedAt);
 
+    private Task<bool> HasActiveSuperAdmin(Guid institutionId, CancellationToken cancellationToken) =>
+        db.Users.AnyAsync(user => user.InstitutionId == institutionId && user.Role == UserRole.SuperAdmin &&
+            user.IsActive, cancellationToken);
+
     private static AdminSchoolResponse ToSchoolResponse(Institution school) => new(
         school.Id, school.Name, school.Slug, school.State, school.IsActive)
     {
@@ -527,7 +539,8 @@ public sealed class AdminController(
         ContactPhone = school.ContactPhone,
         RolloutScope = school.RolloutScope,
         Notes = school.Notes,
-        CreatedAt = school.CreatedAt
+        CreatedAt = school.CreatedAt,
+        IsPubliclyListed = school.IsPubliclyListed
     };
 
     private static AdminPlatformSettingsResponse ToPlatformSettingsResponse(PlatformSettings settings) => new(
