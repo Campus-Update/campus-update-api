@@ -105,8 +105,9 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
                 var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id,
                     context.HttpContext.RequestAborted);
                 if (user is null || !user.IsActive || user.IsSuspended ||
-                    !await db.Institutions.AsNoTracking().AnyAsync(x => x.Id == user.InstitutionId && x.IsActive,
-                        context.HttpContext.RequestAborted) ||
+                    (user.Role != UserRole.SuperAdmin &&
+                     !await db.Institutions.AsNoTracking().AnyAsync(x => x.Id == user.InstitutionId && x.IsActive,
+                        context.HttpContext.RequestAborted)) ||
                     context.Principal?.FindFirstValue(ClaimTypes.Role) != user.Role.ToString() ||
                     context.Principal?.FindFirstValue("institution_id") != user.InstitutionId.ToString())
                     context.Fail("This session is no longer valid.");

@@ -155,6 +155,38 @@ public sealed class AccessControlTests : IDisposable
     }
 
     [Fact]
+    public async Task PlatformInstitutionCanBeHiddenWithoutDisablingSuperAdminAccess()
+    {
+        Login(UserRole.SuperAdmin);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            var school = await db.Institutions.SingleAsync(x => x.Id == _factory.SchoolId);
+            school.IsPubliclyListed = false;
+            await db.SaveChangesAsync();
+        }
+
+        var schools = await _client.GetFromJsonAsync<InstitutionResponse[]>("/api/v1/schools", JsonOptions);
+        Assert.DoesNotContain(schools!, x => x.Id == _factory.SchoolId);
+        Assert.Equal(HttpStatusCode.OK,
+            (await _client.GetAsync($"/api/v1/admin/schools/{_factory.SchoolId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await _client.PatchAsJsonAsync($"/api/v1/admin/schools/{_factory.SchoolId}/status",
+                new UpdateSchoolStatusRequest(false))).StatusCode);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            var school = await db.Institutions.SingleAsync(x => x.Id == _factory.SchoolId);
+            school.IsActive = false;
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(HttpStatusCode.OK,
+            (await _client.GetAsync($"/api/v1/admin/schools/{_factory.SchoolId}")).StatusCode);
+    }
+
+    [Fact]
     public async Task StructureSettingsControlPublicHierarchyAndRegistrationWithoutDeletingRecords()
     {
         Login(UserRole.SuperAdmin);

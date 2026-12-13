@@ -37,7 +37,7 @@ public static class AdminBootstrap
         var school = await db.Institutions.SingleOrDefaultAsync(x => x.Slug == schoolSlug);
         if (school is null)
         {
-            school = new Institution { Name = schoolName, Slug = schoolSlug, State = schoolState };
+            school = new Institution { Name = schoolName, Slug = schoolSlug, State = schoolState, IsPubliclyListed = false };
             db.Institutions.Add(school);
         }
         else if (!school.IsActive)
