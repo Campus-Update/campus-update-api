@@ -15,7 +15,7 @@ using CampusUpdate.Api.Auth;
 namespace CampusUpdate.Api.Controllers;
 
 [ApiController]
-[Authorize(Roles = "LeadSchoolAdmin")]
+[Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]
 [Route("api/v1/admin/administrators")]
 public sealed class InstitutionAdministratorsController(
     CampusUpdateDbContext db,
@@ -86,7 +86,7 @@ public sealed class InstitutionAdministratorsController(
         if (caller is null) return Unauthorized();
         if (request.Role is not (UserRole.CollegeAdmin or UserRole.FacultyAdmin or UserRole.DepartmentAdmin))
             return BadRequest(new ProblemDetails { Title = "Only scoped sub-administrator roles can be assigned here." });
-        if (request.InstitutionId != caller.InstitutionId)
+        if (caller.Role == UserRole.LeadSchoolAdmin && request.InstitutionId != caller.InstitutionId)
             return Forbid();
         if (!await db.Institutions.AnyAsync(
                 x => x.Id == request.InstitutionId && x.IsActive, cancellationToken))
@@ -145,6 +145,7 @@ public sealed class InstitutionAdministratorsController(
     }
 
     [HttpPatch("{id:guid}")]
+    [Authorize(Roles = "LeadSchoolAdmin")]
     public async Task<ActionResult<InstitutionAdministratorResponse>> Update(
         Guid id,
         UpdateInstitutionAdministratorRequest request,
