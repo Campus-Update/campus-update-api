@@ -39,8 +39,8 @@ public sealed class InstitutionAdministratorsController(
         }
 
         var users = db.Users.AsNoTracking()
-            .Where(x => x.Role == UserRole.CollegeAdmin || x.Role == UserRole.FacultyAdmin ||
-                x.Role == UserRole.DepartmentAdmin || x.Role == RetiredCourseRepRole);
+            .Where(x => !x.IsDeleted && (x.Role == UserRole.CollegeAdmin || x.Role == UserRole.FacultyAdmin ||
+                x.Role == UserRole.DepartmentAdmin || x.Role == RetiredCourseRepRole));
         if (institutionId.HasValue)
             users = users.Where(x => x.InstitutionId == institutionId.Value);
 
@@ -68,6 +68,7 @@ public sealed class InstitutionAdministratorsController(
         if (caller is null) return Unauthorized();
         var user = await db.Users.AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == id &&
+                !x.IsDeleted &&
                 (x.Role == UserRole.CollegeAdmin || x.Role == UserRole.FacultyAdmin ||
                  x.Role == UserRole.DepartmentAdmin || x.Role == RetiredCourseRepRole), cancellationToken);
         if (user is null) return NotFound();
@@ -157,7 +158,7 @@ public sealed class InstitutionAdministratorsController(
         if (request.Role is not null && request.Role is not (UserRole.CollegeAdmin or UserRole.FacultyAdmin or UserRole.DepartmentAdmin))
             return BadRequest(new ProblemDetails { Title = "Only scoped sub-administrator roles can be assigned here." });
 
-        var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id && !x.IsDeleted, cancellationToken);
         if (user is null) return NotFound();
         if (user.Role is not (UserRole.CollegeAdmin or UserRole.FacultyAdmin or UserRole.DepartmentAdmin) &&
             user.Role != RetiredCourseRepRole)

@@ -96,9 +96,9 @@ public sealed class AdminController(
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(x => new AdminSchoolListItemResponse(
                 x.Id, x.Name, x.Slug, x.State, x.Acronym, x.LogoUrl, x.IsActive,
-                db.Users.Count(u => u.InstitutionId == x.Id && u.Role == UserRole.Student),
-                db.Users.Count(u => u.InstitutionId == x.Id && u.Role == UserRole.Staff),
-                db.Users.Count(u => u.InstitutionId == x.Id &&
+                db.Users.Count(u => !u.IsDeleted && u.InstitutionId == x.Id && u.Role == UserRole.Student),
+                db.Users.Count(u => !u.IsDeleted && u.InstitutionId == x.Id && u.Role == UserRole.Staff),
+                db.Users.Count(u => !u.IsDeleted && u.InstitutionId == x.Id &&
                     (u.Role == UserRole.LeadSchoolAdmin ||
                      u.Role == UserRole.CollegeAdmin || u.Role == UserRole.FacultyAdmin ||
                      u.Role == UserRole.DepartmentAdmin)),
@@ -119,9 +119,9 @@ public sealed class AdminController(
             .SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (school is null) return NotFound();
 
-        var studentCount = await db.Users.CountAsync(x => x.InstitutionId == id && x.Role == UserRole.Student, cancellationToken);
-        var staffCount = await db.Users.CountAsync(x => x.InstitutionId == id && x.Role == UserRole.Staff, cancellationToken);
-        var adminCount = await db.Users.CountAsync(x => x.InstitutionId == id &&
+        var studentCount = await db.Users.CountAsync(x => !x.IsDeleted && x.InstitutionId == id && x.Role == UserRole.Student, cancellationToken);
+        var staffCount = await db.Users.CountAsync(x => !x.IsDeleted && x.InstitutionId == id && x.Role == UserRole.Staff, cancellationToken);
+        var adminCount = await db.Users.CountAsync(x => !x.IsDeleted && x.InstitutionId == id &&
             (x.Role == UserRole.LeadSchoolAdmin ||
              x.Role == UserRole.CollegeAdmin || x.Role == UserRole.FacultyAdmin ||
              x.Role == UserRole.DepartmentAdmin), cancellationToken);
@@ -158,7 +158,7 @@ public sealed class AdminController(
     {
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, 100);
-        var query = db.Users.AsNoTracking();
+        var query = db.Users.AsNoTracking().Where(x => !x.IsDeleted);
         if (institutionId.HasValue) query = query.Where(x => x.InstitutionId == institutionId.Value);
         if (role.HasValue) query = query.Where(x => x.Role == role.Value);
         if (isActive.HasValue) query = query.Where(x => x.IsActive == isActive.Value);
@@ -195,6 +195,39 @@ public sealed class AdminController(
             Max(x.LastActivityAt, x.LastContentViewAt), x.IsSuspended, x.SuspensionReason,
             x.SuspendedAt)).ToArray();
         return Ok(new AdminUserPageResponse(page, pageSize, totalCount, items));
+    }
+
+    [HttpDelete("users/{id:guid}")]
+    public async Task<IActionResult> DeleteUser(Guid id, CancellationToken cancellationToken)
+    {
+        var actorId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        if (id == actorId) return Forbid();
+
+        var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id && !x.IsDeleted, cancellationToken);
+        if (user is null) return NotFound();
+        if (user.Role == UserRole.SuperAdmin) return Forbid();
+
+        user.IsDeleted = true;
+        user.IsActive = false;
+        user.RefreshTokenHash = null;
+        user.RefreshTokenExpiresAt = null;
+        user.PasswordResetCodeHash = null;
+        user.PasswordResetExpiresAt = null;
+        user.PasswordResetRequestedAt = null;
+        user.PasswordResetAttempts = 0;
+        user.EmailVerificationCodeHash = null;
+        user.EmailVerificationExpiresAt = null;
+        user.EmailVerificationAttempts = 0;
+
+        var devices = await db.DeviceInstallations
+            .Where(x => x.UserId == id && x.IsActive)
+            .ToListAsync(cancellationToken);
+        foreach (var device in devices)
+            device.IsActive = false;
+
+        Audit("UserDeleted", user.Id, user.InstitutionId, new { user.Role });
+        await db.SaveChangesAsync(cancellationToken);
+        return NoContent();
     }
 
     [HttpGet("audit")]
@@ -393,7 +426,7 @@ public sealed class AdminController(
         if (!await db.Institutions.AnyAsync(x => x.Id == request.InstitutionId && x.IsActive, cancellationToken))
             return BadRequest(new ProblemDetails { Title = "An active institution is required." });
         if (await db.Users.AnyAsync(
-                x => x.InstitutionId == request.InstitutionId && x.Role == UserRole.LeadSchoolAdmin,
+                x => !x.IsDeleted && x.InstitutionId == request.InstitutionId && x.Role == UserRole.LeadSchoolAdmin,
                 cancellationToken))
             return Conflict(new ProblemDetails { Title = "This institution already has a LeadSchoolAdmin." });
 
@@ -432,7 +465,7 @@ public sealed class AdminController(
     {
         if (request.Role is not (UserRole.Student or UserRole.Staff))
             return BadRequest(new ProblemDetails { Title = "Only Student and Staff roles can be assigned here." });
-        var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id && !x.IsDeleted, cancellationToken);
         if (user is null)
             return NotFound();
         if (user.Role is not (UserRole.Student or UserRole.Staff))
@@ -455,7 +488,7 @@ public sealed class AdminController(
     {
         var actorId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         if (id == actorId) return Forbid();
-        var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id && !x.IsDeleted, cancellationToken);
         if (user is null) return NotFound();
         if (user.Role == UserRole.SuperAdmin) return Forbid();
         if (request.IsSuspended && string.IsNullOrWhiteSpace(request.Reason))
@@ -482,7 +515,7 @@ public sealed class AdminController(
             string.IsNullOrWhiteSpace(request.LastName))
             return BadRequest(new ProblemDetails { Title = "Email, first name and last name are required." });
 
-        var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        var user = await db.Users.SingleOrDefaultAsync(x => x.Id == id && !x.IsDeleted, cancellationToken);
         if (user is null) return NotFound();
         if (user.Role is not (UserRole.Student or UserRole.Staff)) return Forbid();
         if (!await db.Institutions.AnyAsync(x => x.Id == request.InstitutionId && x.IsActive, cancellationToken))
