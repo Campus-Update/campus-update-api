@@ -1,0 +1,150 @@
+using System.Net;
+using System.Net.Http.Headers;
+using CampusUpdate.Domain.Content;
+using CampusUpdate.Domain.Schools;
+using CampusUpdate.Domain.Users;
+using CampusUpdate.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CampusUpdate.Api.Tests;
+
+public sealed class SchoolStructureDeletionTests : IDisposable
+{
+    private readonly ApiFactory _factory = new();
+    private readonly HttpClient _client;
+
+    public SchoolStructureDeletionTests()
+    {
+        _client = _factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        _factory.Seed();
+        var (_, token) = _factory.AddUser(UserRole.SuperAdmin);
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+    }
+
+    [Fact]
+    public async Task DeleteSupportsEveryKindAndPreservesSchoolWideLevelsWhenDeletingParents()
+    {
+        var structure = await CreateStructure();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Delete("levels", structure.Level.Id)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Delete("programmes", structure.Programme.Id)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Delete("departments", structure.Department.Id)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Delete("faculties", structure.Faculty.Id)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Delete("colleges", structure.College.Id)).StatusCode);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+        Assert.False(await db.Colleges.AnyAsync(x => x.Id == structure.College.Id));
+        Assert.False(await db.Faculties.AnyAsync(x => x.Id == structure.Faculty.Id));
+        Assert.False(await db.Departments.AnyAsync(x => x.Id == structure.Department.Id));
+        Assert.False(await db.Programmes.AnyAsync(x => x.Id == structure.Programme.Id));
+        Assert.False(await db.AcademicLevels.AnyAsync(x => x.Id == structure.Level.Id));
+        Assert.True(await db.AcademicLevels.AnyAsync(x => x.Id == structure.SchoolWideLevel.Id));
+        Assert.Equal(5, await db.AuditLogs.CountAsync(x => x.Action == "SchoolStructureItemDeleted"));
+        Assert.Equal(HttpStatusCode.NoContent, (await Delete("levels", structure.SchoolWideLevel.Id)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("user")]
+    [InlineData("audience")]
+    public async Task DeleteRejectsItemsReferencedByUsersOrContent(string reference)
+    {
+        var structure = await CreateStructure();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            if (reference == "user")
+            {
+                var userId = _factory.AddUser(UserRole.Student).UserId;
+                var user = await db.Users.SingleAsync(x => x.Id == userId);
+                user.DepartmentId = structure.Department.Id;
+            }
+            else
+            {
+                var author = await db.Users.SingleAsync(x => x.Email == "author@example.test");
+                db.ContentItems.Add(new ContentItem
+                {
+                    Title = "Department audience",
+                    Body = "Content linked to the department",
+                    SourceName = "School A",
+                    AuthorId = author.Id,
+                    Audiences =
+                    [
+                        new ContentAudience
+                        {
+                            InstitutionId = _factory.SchoolId,
+                            DepartmentId = structure.Department.Id
+                        }
+                    ]
+                });
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var response = await Delete("colleges", structure.College.Id);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        using var verifyScope = _factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+        Assert.True(await verifyDb.Colleges.AnyAsync(x => x.Id == structure.College.Id));
+        Assert.True(await verifyDb.Departments.AnyAsync(x => x.Id == structure.Department.Id));
+        Assert.Empty(await verifyDb.AuditLogs.Where(x => x.Action == "SchoolStructureItemDeleted").ToListAsync());
+    }
+
+    [Fact]
+    public async Task DeleteReturnsNotFoundForUnknownKindOrForeignSchoolItem()
+    {
+        var structure = await CreateStructure();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await Delete("unknown", structure.College.Id)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.DeleteAsync(
+            $"/api/v1/admin/schools/{_factory.OtherSchoolId}/structure/colleges/{structure.College.Id}")).StatusCode);
+    }
+
+    private Task<HttpResponseMessage> Delete(string kind, Guid id) =>
+        _client.DeleteAsync($"/api/v1/admin/schools/{_factory.SchoolId}/structure/{kind}/{id}");
+
+    private async Task<(College College, Faculty Faculty, Department Department, Programme Programme,
+        AcademicLevel Level, AcademicLevel SchoolWideLevel)> CreateStructure()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+        var college = new College { InstitutionId = _factory.SchoolId, Name = "College", Code = "COL" };
+        var faculty = new Faculty
+        {
+            InstitutionId = _factory.SchoolId,
+            CollegeId = college.Id,
+            Name = "Faculty",
+            Code = "FAC"
+        };
+        var department = new Department
+        {
+            InstitutionId = _factory.SchoolId,
+            FacultyId = faculty.Id,
+            Name = "Department",
+            Code = "DEP"
+        };
+        var programme = new Programme { DepartmentId = department.Id, Name = "Programme", Code = "PROG" };
+        var level = new AcademicLevel
+        {
+            InstitutionId = _factory.SchoolId,
+            ProgrammeId = programme.Id,
+            Name = "Programme level"
+        };
+        var schoolWideLevel = new AcademicLevel
+        {
+            InstitutionId = _factory.SchoolId,
+            Name = "School-wide level"
+        };
+        db.AddRange(college, faculty, department, programme, level, schoolWideLevel);
+        await db.SaveChangesAsync();
+        return (college, faculty, department, programme, level, schoolWideLevel);
+    }
+
+    public void Dispose()
+    {
+        _client.Dispose();
+        _factory.Dispose();
+    }
+}
