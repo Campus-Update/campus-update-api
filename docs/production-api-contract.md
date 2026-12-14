@@ -14,6 +14,8 @@ All routes below are prefixed with `/api/v1` and require a bearer token unless s
 
 ## Roles and scope
 
+`GET /admin/lead-administrators` lists LeadSchoolAdmin accounts for SuperAdmin. It returns the same paginated response as `GET /admin/users`, with optional `institutionId`, `isActive`, `search`, `page`, and `pageSize` query parameters.
+
 SuperAdmin can invite a scoped administrator for any active institution through `POST /admin/administrators` or `POST /admin/administrators/invite`. The request must include a valid scope ID for its role: `collegeId` for CollegeAdmin, `facultyId` for FacultyAdmin, or `departmentId` for DepartmentAdmin. SuperAdmin cannot change a sub-administrator's role or scope through `PATCH /admin/administrators/{id}`; that remains a LeadSchoolAdmin action.
 
 Stable numeric role values are `Student=0`, `Staff=1`, `SuperAdmin=3`, `LeadSchoolAdmin=4`, `FacultyAdmin=7`, `DepartmentAdmin=8`, and `CollegeAdmin=10`. Values 2, 5, 6, and 9 are reserved. JSON accepts role names or numbers and returns names. CourseRep is retired; existing CourseRep accounts are deactivated by the migration until a LeadSchoolAdmin reassigns them through a supported account flow.
