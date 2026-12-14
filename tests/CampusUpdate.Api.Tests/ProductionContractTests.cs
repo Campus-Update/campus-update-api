@@ -113,6 +113,63 @@ public sealed class ProductionContractTests : IDisposable
         Assert.Contains(await db.AuditLogs.ToListAsync(), log => log.Action == "UserSuspensionUpdated" && log.TargetId == id);
     }
 
+    [Fact]
+    public async Task UserDeletionDisablesAndHidesAccountWhilePreservingHistory()
+    {
+        var (id, token) = _factory.AddUser(UserRole.Student);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            var user = await db.Users.SingleAsync(x => x.Id == id);
+            db.ContentItems.Add(new ContentItem
+            {
+                Title = "Authored before deletion",
+                Body = "Historical content",
+                SourceName = "School A",
+                Author = user,
+                Status = ContentStatus.Published,
+                Audiences = [new ContentAudience { InstitutionId = _factory.SchoolId }]
+            });
+            await db.SaveChangesAsync();
+        }
+
+        Login(UserRole.SuperAdmin);
+        var delete = await _client.DeleteAsync($"/api/v1/admin/users/{id}");
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+
+        var page = await _client.GetFromJsonAsync<AdminUserPageResponse>("/api/v1/admin/users", JsonOptions);
+        Assert.NotNull(page);
+        Assert.DoesNotContain(page.Items, user => user.Id == id);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            var user = await db.Users.SingleAsync(x => x.Id == id);
+            Assert.True(user.IsDeleted);
+            Assert.False(user.IsActive);
+            Assert.Null(user.RefreshTokenHash);
+            Assert.True(await db.ContentItems.AnyAsync(x => x.AuthorId == id));
+            Assert.Contains(await db.AuditLogs.ToListAsync(),
+                log => log.Action == "UserDeleted" && log.TargetId == id);
+        }
+
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/v1/auth/profile")).StatusCode);
+    }
+
+    [Fact]
+    public async Task UserDeletionCannotDeleteSelfOrAnotherSuperAdmin()
+    {
+        var (actorId, token) = _factory.AddUser(UserRole.SuperAdmin);
+        var (otherAdminId, _) = _factory.AddUser(UserRole.SuperAdmin);
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await _client.DeleteAsync($"/api/v1/admin/users/{actorId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await _client.DeleteAsync($"/api/v1/admin/users/{otherAdminId}")).StatusCode);
+    }
+
     private void Login(UserRole role)
     {
         var (_, token) = _factory.AddUser(role);

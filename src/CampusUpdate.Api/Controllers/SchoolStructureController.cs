@@ -13,7 +13,7 @@ namespace CampusUpdate.Api.Controllers;
 
 public sealed record SchoolStructureRequest(
     [Required, MaxLength(200)] string Name,
-    [MaxLength(30)] string? Code,
+    [MaxLength(200)] string? Code,
     Guid? ParentId = null,
     int SortOrder = 0,
     bool IsActive = true);
@@ -71,8 +71,11 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
         if (!await db.Institutions.AnyAsync(x => x.Id == institutionId, cancellationToken)) return NotFound();
         if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest("Name is required.");
         var name = request.Name.Trim();
-        var code = request.Code?.Trim() ?? "";
+        var code = string.IsNullOrWhiteSpace(request.Code) && kind.Equals("colleges", StringComparison.OrdinalIgnoreCase)
+            ? name
+            : request.Code?.Trim() ?? "";
         if (kind != "levels" && code.Length == 0) return BadRequest("Code is required.");
+        if (kind != "colleges" && code.Length > 30) return BadRequest("Code must be at most 30 characters.");
 
         Guid id;
         switch (kind.ToLowerInvariant())
@@ -125,8 +128,11 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
     {
         if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest("Name is required.");
         var name = request.Name.Trim();
-        var code = request.Code?.Trim() ?? "";
+        var code = string.IsNullOrWhiteSpace(request.Code) && kind.Equals("colleges", StringComparison.OrdinalIgnoreCase)
+            ? name
+            : request.Code?.Trim() ?? "";
         if (kind != "levels" && code.Length == 0) return BadRequest("Code is required.");
+        if (kind != "colleges" && code.Length > 30) return BadRequest("Code must be at most 30 characters.");
 
         switch (kind.ToLowerInvariant())
         {
@@ -171,5 +177,146 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
 
         await db.SaveChangesAsync(cancellationToken);
         return Ok(new { id, institutionId, kind, name, code, request.ParentId, request.SortOrder, request.IsActive });
+    }
+
+    [HttpDelete("{kind}/{id:guid}")]
+    public async Task<IActionResult> Delete(Guid institutionId, string kind, Guid id,
+        CancellationToken cancellationToken)
+    {
+        var normalizedKind = kind.ToLowerInvariant();
+        var colleges = new List<College>();
+        var faculties = new List<Faculty>();
+        var departments = new List<Department>();
+        var programmes = new List<Programme>();
+        var levels = new List<AcademicLevel>();
+        string name;
+
+        switch (normalizedKind)
+        {
+            case "colleges":
+                var college = await db.Colleges.SingleOrDefaultAsync(
+                    x => x.Id == id && x.InstitutionId == institutionId, cancellationToken);
+                if (college is null) return NotFound();
+                colleges.Add(college);
+                name = college.Name;
+                faculties = await db.Faculties
+                    .Where(x => x.InstitutionId == institutionId && x.CollegeId == id)
+                    .ToListAsync(cancellationToken);
+                break;
+            case "faculties":
+                var faculty = await db.Faculties.SingleOrDefaultAsync(
+                    x => x.Id == id && x.InstitutionId == institutionId, cancellationToken);
+                if (faculty is null) return NotFound();
+                faculties.Add(faculty);
+                name = faculty.Name;
+                break;
+            case "departments":
+                var department = await db.Departments.SingleOrDefaultAsync(
+                    x => x.Id == id && x.InstitutionId == institutionId, cancellationToken);
+                if (department is null) return NotFound();
+                departments.Add(department);
+                name = department.Name;
+                break;
+            case "programmes":
+                var programme = await db.Programmes.SingleOrDefaultAsync(
+                    x => x.Id == id && x.Department.InstitutionId == institutionId, cancellationToken);
+                if (programme is null) return NotFound();
+                programmes.Add(programme);
+                name = programme.Name;
+                break;
+            case "levels":
+                var level = await db.AcademicLevels.SingleOrDefaultAsync(
+                    x => x.Id == id && x.InstitutionId == institutionId, cancellationToken);
+                if (level is null) return NotFound();
+                levels.Add(level);
+                name = level.Name;
+                break;
+            default:
+                return NotFound();
+        }
+
+        if (normalizedKind is "colleges" or "faculties")
+        {
+            var facultyIds = faculties.Select(x => x.Id).ToArray();
+            departments = await db.Departments
+                .Where(x => x.InstitutionId == institutionId
+                    && x.FacultyId.HasValue
+                    && facultyIds.Contains(x.FacultyId.Value))
+                .ToListAsync(cancellationToken);
+        }
+
+        if (normalizedKind is "colleges" or "faculties" or "departments")
+        {
+            var departmentIds = departments.Select(x => x.Id).ToArray();
+            programmes = await db.Programmes
+                .Where(x => x.Department.InstitutionId == institutionId
+                    && departmentIds.Contains(x.DepartmentId))
+                .ToListAsync(cancellationToken);
+        }
+
+        if (normalizedKind is "colleges" or "faculties" or "departments" or "programmes")
+        {
+            var programmeIds = programmes.Select(x => x.Id).ToArray();
+            levels = await db.AcademicLevels
+                .Where(x => x.InstitutionId == institutionId
+                    && x.ProgrammeId.HasValue
+                    && programmeIds.Contains(x.ProgrammeId.Value))
+                .ToListAsync(cancellationToken);
+        }
+
+        var collegeIds = colleges.Select(x => x.Id).ToArray();
+        var facultyIdsToDelete = faculties.Select(x => x.Id).ToArray();
+        var departmentIdsToDelete = departments.Select(x => x.Id).ToArray();
+        var programmeIdsToDelete = programmes.Select(x => x.Id).ToArray();
+        var levelIds = levels.Select(x => x.Id).ToArray();
+        var hasAssignedUsers = await db.Users.AnyAsync(user =>
+            (user.CollegeId.HasValue && collegeIds.Contains(user.CollegeId.Value))
+                || (user.FacultyId.HasValue && facultyIdsToDelete.Contains(user.FacultyId.Value))
+                || (user.DepartmentId.HasValue && departmentIdsToDelete.Contains(user.DepartmentId.Value))
+                || (user.ProgrammeId.HasValue && programmeIdsToDelete.Contains(user.ProgrammeId.Value))
+                || (user.AcademicLevelId.HasValue && levelIds.Contains(user.AcademicLevelId.Value)),
+            cancellationToken);
+        var hasAssignedAudiences = await db.ContentAudiences.AnyAsync(audience =>
+            (audience.CollegeId.HasValue && collegeIds.Contains(audience.CollegeId.Value))
+                || (audience.FacultyId.HasValue && facultyIdsToDelete.Contains(audience.FacultyId.Value))
+                || (audience.DepartmentId.HasValue && departmentIdsToDelete.Contains(audience.DepartmentId.Value))
+                || (audience.ProgrammeId.HasValue && programmeIdsToDelete.Contains(audience.ProgrammeId.Value))
+                || (audience.AcademicLevelId.HasValue && levelIds.Contains(audience.AcademicLevelId.Value)),
+            cancellationToken);
+        if (hasAssignedUsers || hasAssignedAudiences)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "This item cannot be deleted while users or content audiences are assigned to it or its nested items."
+            });
+        }
+
+        db.AcademicLevels.RemoveRange(levels);
+        db.Programmes.RemoveRange(programmes);
+        db.Departments.RemoveRange(departments);
+        db.Faculties.RemoveRange(faculties);
+        db.Colleges.RemoveRange(colleges);
+        db.AuditLogs.Add(new AuditLog
+        {
+            ActorId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!),
+            Action = "SchoolStructureItemDeleted",
+            TargetId = id,
+            InstitutionId = institutionId,
+            Details = JsonSerializer.Serialize(new
+            {
+                kind = normalizedKind,
+                name,
+                deleted = new
+                {
+                    colleges = colleges.Count,
+                    faculties = faculties.Count,
+                    departments = departments.Count,
+                    programmes = programmes.Count,
+                    levels = levels.Count
+                }
+            })
+        });
+        await db.SaveChangesAsync(cancellationToken);
+        return NoContent();
     }
 }

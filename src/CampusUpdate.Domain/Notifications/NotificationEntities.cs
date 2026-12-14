@@ -28,6 +28,7 @@ public sealed class UserNotification : Entity
     public DateTimeOffset? ReadAt { get; set; }
     public DateTimeOffset? DeliveredAt { get; set; }
     public DateTimeOffset? OpenedAt { get; set; }
+    public DateTimeOffset? DismissedAt { get; set; }
     public PushDeliveryStatus DeliveryStatus { get; set; } = PushDeliveryStatus.Pending;
     public int DeliveryAttempts { get; set; }
     public DateTimeOffset? LastAttemptAt { get; set; }

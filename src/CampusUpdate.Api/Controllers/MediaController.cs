@@ -81,6 +81,33 @@ public sealed class MediaController(CampusUpdateDbContext db, IMediaStorage stor
         return Ok(new MediaUploadResponse(attachment.Id, attachment.FileName, attachment.ContentType, attachment.SizeBytes, url));
     }
 
+    [Authorize(Roles = "LeadSchoolAdmin,CollegeAdmin,FacultyAdmin,DepartmentAdmin,SuperAdmin")]
+    [HttpDelete("{attachmentId:guid}")]
+    public async Task<IActionResult> Delete(Guid attachmentId, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)) return Unauthorized();
+        var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == userId && x.IsActive, cancellationToken);
+        if (user is null) return Unauthorized();
+
+        var attachment = await db.ContentAttachments.Include(x => x.ContentItem).ThenInclude(x => x.Audiences)
+            .SingleOrDefaultAsync(x => x.Id == attachmentId, cancellationToken);
+        if (attachment is null) return NotFound();
+        var content = attachment.ContentItem;
+        if (!user.Role.CanManageContent(content.Type)) return Forbid();
+        if (user.Role != UserRole.SuperAdmin && content.Audiences.Any(x => x.InstitutionId != user.InstitutionId))
+            return Forbid();
+        if (user.Role is (UserRole.CollegeAdmin or UserRole.FacultyAdmin or UserRole.DepartmentAdmin) &&
+            (!user.AdminPermissions.CanEdit || content.Audiences.Any(a => !CanAccess(user, a)))) return Forbid();
+
+        if (attachment.Url.StartsWith("content/", StringComparison.Ordinal))
+            await storage.DeleteAsync(attachment.Url, cancellationToken);
+        if (content.CoverImageUrl == attachment.Url)
+            content.CoverImageUrl = null;
+        db.ContentAttachments.Remove(attachment);
+        await db.SaveChangesAsync(cancellationToken);
+        return NoContent();
+    }
+
     private static bool CanAccess(AppUser user, ContentAudience audience) =>
         audience.InstitutionId == user.InstitutionId &&
         (user.Role == UserRole.LeadSchoolAdmin ||
