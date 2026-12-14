@@ -113,7 +113,7 @@ public sealed class CampusUpdateDbContext(DbContextOptions<CampusUpdateDbContext
         modelBuilder.Entity<Faculty>(entity =>
         {
             entity.Property(x => x.Name).HasMaxLength(200);
-            entity.Property(x => x.Code).HasMaxLength(30);
+            entity.Property(x => x.Code).HasMaxLength(200);
             entity.HasIndex(x => new { x.InstitutionId, x.Code }).IsUnique();
             entity.HasOne(x => x.College).WithMany(x => x.Faculties).OnDelete(DeleteBehavior.Restrict);
         });
@@ -121,7 +121,7 @@ public sealed class CampusUpdateDbContext(DbContextOptions<CampusUpdateDbContext
         modelBuilder.Entity<Department>(entity =>
         {
             entity.Property(x => x.Name).HasMaxLength(200);
-            entity.Property(x => x.Code).HasMaxLength(30);
+            entity.Property(x => x.Code).HasMaxLength(200);
             entity.HasIndex(x => new { x.InstitutionId, x.Code }).IsUnique();
             entity.HasOne(x => x.Institution).WithMany(x => x.Departments).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(x => x.Faculty).WithMany(x => x.Departments).OnDelete(DeleteBehavior.Restrict);
@@ -130,7 +130,7 @@ public sealed class CampusUpdateDbContext(DbContextOptions<CampusUpdateDbContext
         modelBuilder.Entity<Programme>(entity =>
         {
             entity.Property(x => x.Name).HasMaxLength(200);
-            entity.Property(x => x.Code).HasMaxLength(30);
+            entity.Property(x => x.Code).HasMaxLength(200);
             entity.HasIndex(x => new { x.DepartmentId, x.Code }).IsUnique();
         });
 
