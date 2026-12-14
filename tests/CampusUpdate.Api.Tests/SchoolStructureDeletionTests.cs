@@ -46,6 +46,52 @@ public sealed class SchoolStructureDeletionTests : IDisposable
     }
 
     [Theory]
+    [InlineData("colleges", true)]
+    [InlineData("colleges", false)]
+    [InlineData("faculties", true)]
+    [InlineData("faculties", false)]
+    public async Task DeleteDetachesSoftDeletedOrInactiveUsersFromRemovedSubtree(string kind, bool isDeleted)
+    {
+        var structure = await CreateStructure();
+        var (userId, _) = _factory.AddUser(UserRole.Student);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            var user = await db.Users.SingleAsync(x => x.Id == userId);
+            user.IsDeleted = isDeleted;
+            user.IsActive = false;
+            user.CollegeId = structure.College.Id;
+            user.FacultyId = structure.Faculty.Id;
+            user.DepartmentId = structure.Department.Id;
+            user.ProgrammeId = structure.Programme.Id;
+            user.AcademicLevelId = structure.Level.Id;
+            await db.SaveChangesAsync();
+        }
+
+        var itemId = kind == "colleges" ? structure.College.Id : structure.Faculty.Id;
+        Assert.Equal(HttpStatusCode.NoContent, (await Delete(kind, itemId)).StatusCode);
+
+        using var verifyScope = _factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+        var detachedUser = await verifyDb.Users.SingleAsync(x => x.Id == userId);
+        Assert.Equal(_factory.SchoolId, detachedUser.InstitutionId);
+        Assert.Equal(isDeleted, detachedUser.IsDeleted);
+        Assert.False(detachedUser.IsActive);
+        if (kind == "colleges")
+            Assert.Null(detachedUser.CollegeId);
+        else
+            Assert.Equal(structure.College.Id, detachedUser.CollegeId);
+        Assert.Null(detachedUser.FacultyId);
+        Assert.Null(detachedUser.DepartmentId);
+        Assert.Null(detachedUser.ProgrammeId);
+        Assert.Null(detachedUser.AcademicLevelId);
+        if (kind == "colleges")
+            Assert.False(await verifyDb.Colleges.AnyAsync(x => x.Id == structure.College.Id));
+        else
+            Assert.False(await verifyDb.Faculties.AnyAsync(x => x.Id == structure.Faculty.Id));
+    }
+
+    [Theory]
     [InlineData("user")]
     [InlineData("audience")]
     public async Task DeleteRejectsItemsReferencedByUsersOrContent(string reference)
