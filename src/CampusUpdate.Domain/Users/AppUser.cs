@@ -36,6 +36,7 @@ public sealed class AppUser : Entity
     public string? MatriculationOrStaffNumber { get; set; }
     public string? ProfileImageKey { get; set; }
     public bool IsActive { get; set; } = true;
+    public bool IsDeleted { get; set; }
     public bool IsSuspended { get; set; }
     public string? SuspensionReason { get; set; }
     public DateTimeOffset? SuspendedAt { get; set; }

@@ -16,6 +16,7 @@ public sealed record CreateSchoolRequest(
     [Phone, MaxLength(50)] public string? ContactPhone { get; init; }
     [MaxLength(100)] public string? RolloutScope { get; init; }
     [MaxLength(2000)] public string? Notes { get; init; }
+    public bool IsPubliclyListed { get; init; } = true;
 }
 
 public sealed record AdminSchoolResponse(Guid Id, string Name, string Slug, string? State, bool IsActive)
@@ -28,6 +29,7 @@ public sealed record AdminSchoolResponse(Guid Id, string Name, string Slug, stri
     public string? RolloutScope { get; init; }
     public string? Notes { get; init; }
     public DateTimeOffset? CreatedAt { get; init; }
+    public bool IsPubliclyListed { get; init; } = true;
 }
 public sealed record UpdateSchoolRequest(
     [Required, MaxLength(200)] string Name,
@@ -54,7 +56,10 @@ public sealed record PatchSchoolRequest(
     [Phone, MaxLength(50)] string? ContactPhone,
     [MaxLength(100)] string? RolloutScope,
     [MaxLength(2000)] string? Notes,
-    bool? IsActive);
+    bool? IsActive)
+{
+    public bool? IsPubliclyListed { get; init; }
+}
 public sealed record UpdateSchoolStatusRequest(bool IsActive);
 
 public sealed record AdminSchoolListItemResponse(

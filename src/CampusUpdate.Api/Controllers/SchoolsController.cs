@@ -13,7 +13,7 @@ public sealed class SchoolsController(CampusUpdateDbContext db) : ControllerBase
     [ProducesResponseType<IReadOnlyCollection<InstitutionResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyCollection<InstitutionResponse>>> Get(CancellationToken cancellationToken)
     {
-        var schools = await db.Institutions.AsNoTracking().Where(x => x.IsActive)
+        var schools = await db.Institutions.AsNoTracking().Where(x => x.IsActive && x.IsPubliclyListed)
             .WithStructure().OrderBy(x => x.Name).ToListAsync(cancellationToken);
         return Ok(schools.Select(SchoolStructureResponses.Public).ToArray());
     }
