@@ -269,13 +269,22 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
         var departmentIdsToDelete = departments.Select(x => x.Id).ToArray();
         var programmeIdsToDelete = programmes.Select(x => x.Id).ToArray();
         var levelIds = levels.Select(x => x.Id).ToArray();
-        var hasAssignedUsers = await db.Users.AnyAsync(user =>
+        var assignedUsers = await db.Users.Where(user =>
             (user.CollegeId.HasValue && collegeIds.Contains(user.CollegeId.Value))
                 || (user.FacultyId.HasValue && facultyIdsToDelete.Contains(user.FacultyId.Value))
                 || (user.DepartmentId.HasValue && departmentIdsToDelete.Contains(user.DepartmentId.Value))
                 || (user.ProgrammeId.HasValue && programmeIdsToDelete.Contains(user.ProgrammeId.Value))
-                || (user.AcademicLevelId.HasValue && levelIds.Contains(user.AcademicLevelId.Value)),
-            cancellationToken);
+                || (user.AcademicLevelId.HasValue && levelIds.Contains(user.AcademicLevelId.Value)))
+            .ToListAsync(cancellationToken);
+        var hasActiveUsers = assignedUsers.Any(user => user.IsActive && !user.IsDeleted);
+        if (hasActiveUsers)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "This item cannot be deleted while active users are assigned to it or its nested items."
+            });
+        }
+
         var hasAssignedAudiences = await db.ContentAudiences.AnyAsync(audience =>
             (audience.CollegeId.HasValue && collegeIds.Contains(audience.CollegeId.Value))
                 || (audience.FacultyId.HasValue && facultyIdsToDelete.Contains(audience.FacultyId.Value))
@@ -283,12 +292,26 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
                 || (audience.ProgrammeId.HasValue && programmeIdsToDelete.Contains(audience.ProgrammeId.Value))
                 || (audience.AcademicLevelId.HasValue && levelIds.Contains(audience.AcademicLevelId.Value)),
             cancellationToken);
-        if (hasAssignedUsers || hasAssignedAudiences)
+        if (hasAssignedAudiences)
         {
             return Conflict(new ProblemDetails
             {
-                Title = "This item cannot be deleted while users or content audiences are assigned to it or its nested items."
+                Title = "This item cannot be deleted while content audiences are assigned to it or its nested items."
             });
+        }
+
+        foreach (var user in assignedUsers)
+        {
+            if (user.CollegeId.HasValue && collegeIds.Contains(user.CollegeId.Value))
+                user.CollegeId = null;
+            if (user.FacultyId.HasValue && facultyIdsToDelete.Contains(user.FacultyId.Value))
+                user.FacultyId = null;
+            if (user.DepartmentId.HasValue && departmentIdsToDelete.Contains(user.DepartmentId.Value))
+                user.DepartmentId = null;
+            if (user.ProgrammeId.HasValue && programmeIdsToDelete.Contains(user.ProgrammeId.Value))
+                user.ProgrammeId = null;
+            if (user.AcademicLevelId.HasValue && levelIds.Contains(user.AcademicLevelId.Value))
+                user.AcademicLevelId = null;
         }
 
         db.AcademicLevels.RemoveRange(levels);
@@ -306,6 +329,7 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
             {
                 kind = normalizedKind,
                 name,
+                detachedUsers = assignedUsers.Count,
                 deleted = new
                 {
                     colleges = colleges.Count,
