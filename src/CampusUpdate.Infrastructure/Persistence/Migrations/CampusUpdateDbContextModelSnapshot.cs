@@ -440,6 +440,9 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.Property<int>("DeliveryStatus")
                         .HasColumnType("integer");
 
+                    b.Property<DateTimeOffset?>("DismissedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("IsRead")
                         .HasColumnType("boolean");
 

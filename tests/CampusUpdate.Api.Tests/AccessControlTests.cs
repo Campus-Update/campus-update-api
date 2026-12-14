@@ -1505,6 +1505,61 @@ public sealed class AccessControlTests : IDisposable
     }
 
     [Fact]
+    public async Task AdminCanRemoveOwnInstitutionAttachmentAndCover()
+    {
+        var own = new ContentAttachment { ContentItemId = _factory.PublishedId, FileName = "own.png", Url = "content/own.png", ContentType = "image/png", SizeBytes = 3 };
+        var foreign = new ContentAttachment { ContentItemId = _factory.ForeignPublishedId, FileName = "foreign.png", Url = "content/foreign.png", ContentType = "image/png", SizeBytes = 3 };
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            db.ContentAttachments.AddRange(own, foreign);
+            (await db.ContentItems.SingleAsync(x => x.Id == _factory.PublishedId)).CoverImageUrl = own.Url;
+            await db.SaveChangesAsync();
+            var storage = (TestMediaStorage)scope.ServiceProvider.GetRequiredService<CampusUpdate.Infrastructure.Media.IMediaStorage>();
+            storage.Files[own.Url] = [1, 2, 3];
+            storage.Files[foreign.Url] = [4, 5, 6];
+        }
+
+        Login(UserRole.Student);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _client.DeleteAsync($"/api/v1/media/{own.Id}")).StatusCode);
+        Login(UserRole.LeadSchoolAdmin);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _client.DeleteAsync($"/api/v1/media/{foreign.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/v1/media/{own.Id}")).StatusCode);
+
+        using var verifyScope = _factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+        Assert.False(await verifyDb.ContentAttachments.AnyAsync(x => x.Id == own.Id));
+        Assert.Null((await verifyDb.ContentItems.SingleAsync(x => x.Id == _factory.PublishedId)).CoverImageUrl);
+        var verifyStorage = (TestMediaStorage)verifyScope.ServiceProvider.GetRequiredService<CampusUpdate.Infrastructure.Media.IMediaStorage>();
+        Assert.False(verifyStorage.Files.ContainsKey(own.Url));
+        Assert.True(verifyStorage.Files.ContainsKey(foreign.Url));
+    }
+
+    [Fact]
+    public async Task DismissingNotificationHidesOnlyOwnCopyAndPreservesDeliveryRecord()
+    {
+        var (ownerId, ownerToken) = _factory.AddUser(UserRole.Student);
+        var notification = new CampusUpdate.Domain.Notifications.UserNotification { UserId = ownerId, Title = "Update", Body = "Body" };
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            db.UserNotifications.Add(notification);
+            await db.SaveChangesAsync();
+        }
+
+        Login(UserRole.Student);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.DeleteAsync($"/api/v1/notifications/{notification.Id}")).StatusCode);
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/v1/notifications/{notification.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/v1/notifications/{notification.Id}")).StatusCode);
+        var list = await _client.GetFromJsonAsync<NotificationResponse[]>("/api/v1/notifications", JsonOptions);
+        Assert.DoesNotContain(list!, x => x.Id == notification.Id);
+        using var verifyScope = _factory.Services.CreateScope();
+        Assert.NotNull((await verifyScope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>()
+            .UserNotifications.SingleAsync(x => x.Id == notification.Id)).DismissedAt);
+    }
+
+    [Fact]
     public async Task ContentImageUploadSetsCoverAndFeedReturnsSignedImageUrl()
     {
         Login(UserRole.SuperAdmin);
