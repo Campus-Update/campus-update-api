@@ -106,7 +106,7 @@ public sealed class CampusUpdateDbContext(DbContextOptions<CampusUpdateDbContext
         modelBuilder.Entity<College>(entity =>
         {
             entity.Property(x => x.Name).HasMaxLength(200);
-            entity.Property(x => x.Code).HasMaxLength(30);
+            entity.Property(x => x.Code).HasMaxLength(200);
             entity.HasIndex(x => new { x.InstitutionId, x.Code }).IsUnique();
         });
 
