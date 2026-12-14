@@ -34,8 +34,21 @@ public sealed class NotificationsController(CampusUpdateDbContext db) : Controll
     public async Task<ActionResult<IReadOnlyCollection<NotificationResponse>>> GetNotifications([FromQuery] int page = 1, [FromQuery] int pageSize = 30, CancellationToken ct = default)
     {
         page = Math.Max(page, 1); pageSize = Math.Clamp(pageSize, 1, 100);
-        return Ok(await db.UserNotifications.AsNoTracking().Where(x => x.UserId == UserId).OrderByDescending(x => x.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize)
+        return Ok(await db.UserNotifications.AsNoTracking().Where(x => x.UserId == UserId && x.DismissedAt == null).OrderByDescending(x => x.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize)
             .Select(x => new NotificationResponse(x.Id, x.ContentItemId, x.Title, x.Body, x.IsRead, x.CreatedAt, x.DeliveredAt)).ToListAsync(ct));
+    }
+
+    [HttpDelete("api/v1/notifications/{id:guid}")]
+    public async Task<IActionResult> DismissNotification(Guid id, CancellationToken ct)
+    {
+        var notification = await db.UserNotifications.SingleOrDefaultAsync(x => x.Id == id && x.UserId == UserId, ct);
+        if (notification is null) return NotFound();
+        if (notification.DismissedAt is null)
+        {
+            notification.DismissedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+        }
+        return NoContent();
     }
 
     [HttpPatch("api/v1/notifications/{id:guid}/read")]
