@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using CampusUpdate.Domain.Content;
 using CampusUpdate.Domain.Schools;
 using CampusUpdate.Domain.Users;
@@ -21,6 +22,50 @@ public sealed class SchoolStructureDeletionTests : IDisposable
         var (_, token) = _factory.AddUser(UserRole.SuperAdmin);
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
     }
+
+    [Fact]
+    public async Task CreateStructureUsesFullNameWhenCodeIsOmittedAndPreservesExplicitCode()
+    {
+        var basePath = $"/api/v1/admin/schools/{_factory.SchoolId}/structure";
+        var collegeResponse = await _client.PostAsJsonAsync($"{basePath}/colleges", new
+        {
+            name = "College of Science, Engineering and Technology"
+        });
+        Assert.Equal(HttpStatusCode.Created, collegeResponse.StatusCode);
+        var college = await collegeResponse.Content.ReadFromJsonAsync<StructureCreated>();
+        Assert.Equal("College of Science, Engineering and Technology", college!.Code);
+
+        var facultyName = "Faculty of Computing and Information Technology";
+        var facultyResponse = await _client.PostAsJsonAsync($"{basePath}/faculties", new
+        {
+            name = facultyName,
+            parentId = college.Id
+        });
+        Assert.Equal(HttpStatusCode.Created, facultyResponse.StatusCode);
+        var faculty = await facultyResponse.Content.ReadFromJsonAsync<StructureCreated>();
+        Assert.Equal(facultyName, faculty!.Code);
+
+        var departmentResponse = await _client.PostAsJsonAsync($"{basePath}/departments", new
+        {
+            name = "Computer Science",
+            code = "CSC",
+            parentId = faculty.Id
+        });
+        Assert.Equal(HttpStatusCode.Created, departmentResponse.StatusCode);
+        var department = await departmentResponse.Content.ReadFromJsonAsync<StructureCreated>();
+        Assert.Equal("CSC", department!.Code);
+
+        var programmeResponse = await _client.PostAsJsonAsync($"{basePath}/programmes", new
+        {
+            name = "Bachelor of Science in Computer Science",
+            parentId = department.Id
+        });
+        Assert.Equal(HttpStatusCode.Created, programmeResponse.StatusCode);
+        var programme = await programmeResponse.Content.ReadFromJsonAsync<StructureCreated>();
+        Assert.Equal("Bachelor of Science in Computer Science", programme!.Code);
+    }
+
+    private sealed record StructureCreated(Guid Id, string Code);
 
     [Fact]
     public async Task DeleteSupportsEveryKindAndPreservesSchoolWideLevelsWhenDeletingParents()

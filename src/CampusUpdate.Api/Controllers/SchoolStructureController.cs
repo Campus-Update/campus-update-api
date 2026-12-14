@@ -71,11 +71,8 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
         if (!await db.Institutions.AnyAsync(x => x.Id == institutionId, cancellationToken)) return NotFound();
         if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest("Name is required.");
         var name = request.Name.Trim();
-        var code = string.IsNullOrWhiteSpace(request.Code) && kind.Equals("colleges", StringComparison.OrdinalIgnoreCase)
-            ? name
-            : request.Code?.Trim() ?? "";
-        if (kind != "levels" && code.Length == 0) return BadRequest("Code is required.");
-        if (kind != "colleges" && code.Length > 30) return BadRequest("Code must be at most 30 characters.");
+        var code = string.IsNullOrWhiteSpace(request.Code) ? name : request.Code.Trim();
+        if (kind != "levels" && code.Length > 200) return BadRequest("Code must be at most 200 characters.");
 
         Guid id;
         switch (kind.ToLowerInvariant())
@@ -128,11 +125,8 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
     {
         if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest("Name is required.");
         var name = request.Name.Trim();
-        var code = string.IsNullOrWhiteSpace(request.Code) && kind.Equals("colleges", StringComparison.OrdinalIgnoreCase)
-            ? name
-            : request.Code?.Trim() ?? "";
-        if (kind != "levels" && code.Length == 0) return BadRequest("Code is required.");
-        if (kind != "colleges" && code.Length > 30) return BadRequest("Code must be at most 30 characters.");
+        var code = string.IsNullOrWhiteSpace(request.Code) ? name : request.Code.Trim();
+        if (kind != "levels" && code.Length > 200) return BadRequest("Code must be at most 200 characters.");
 
         switch (kind.ToLowerInvariant())
         {
