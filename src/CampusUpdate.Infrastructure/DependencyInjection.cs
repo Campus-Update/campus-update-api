@@ -22,7 +22,14 @@ public static class DependencyInjection
         services.AddDbContext<CampusUpdateDbContext>(options =>
             options.UseNpgsql(connectionString));
 
+        services.AddOptions<LocalStorageOptions>().Bind(configuration.GetSection(LocalStorageOptions.SectionName));
         services.AddOptions<B2Options>().Bind(configuration.GetSection(B2Options.SectionName));
+        if (string.Equals(configuration["Storage:Provider"], "Local", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<LocalMediaStorage>();
+            services.AddScoped<IMediaStorage>(sp => sp.GetRequiredService<LocalMediaStorage>());
+            return services;
+        }
         services.AddSingleton<IAmazonS3>(sp =>
         {
             var b2 = sp.GetRequiredService<IOptions<B2Options>>().Value;

@@ -20,6 +20,25 @@ public sealed class MediaController(CampusUpdateDbContext db, IMediaStorage stor
     private const long MaxImageBytes = 5 * 1024 * 1024;
     private const long MaxPdfBytes = 10 * 1024 * 1024;
 
+    [Authorize]
+    [HttpGet("local")]
+    public IActionResult DownloadLocal([FromQuery] string key, [FromServices] LocalMediaStorage? localStorage)
+    {
+        if (localStorage is null || string.IsNullOrWhiteSpace(key)) return NotFound();
+        var path = localStorage.ResolveForRead(key);
+        if (!System.IO.File.Exists(path)) return NotFound();
+        return PhysicalFile(path, ResolveContentType(path));
+    }
+
+    private static string ResolveContentType(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".png" => "image/png",
+        ".webp" => "image/webp",
+        ".pdf" => "application/pdf",
+        _ => "application/octet-stream"
+    };
+
     [Authorize(Roles = "LeadSchoolAdmin,CollegeAdmin,FacultyAdmin,DepartmentAdmin,SuperAdmin")]
     [HttpPost("content/{contentId:guid}")]
     [RequestSizeLimit(MaxPdfBytes)]
