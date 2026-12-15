@@ -98,14 +98,14 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
                 db.Departments.Add(department); id = department.Id;
                 break;
             case "programmes":
-                if (request.ParentId is null || !await db.Departments.AnyAsync(x => x.Id == request.ParentId && x.InstitutionId == institutionId && x.IsActive, cancellationToken))
-                    return BadRequest("An active parent department is required.");
-                if (await db.Programmes.AnyAsync(x => x.DepartmentId == request.ParentId && x.Code == code, cancellationToken)) return Conflict("Code already exists.");
-                var programme = new Programme { DepartmentId = request.ParentId.Value, Name = name, Code = code, IsActive = request.IsActive };
+                if (request.ParentId is not null && !await db.Departments.AnyAsync(x => x.Id == request.ParentId && x.InstitutionId == institutionId && x.IsActive, cancellationToken))
+                    return BadRequest("The parent department is invalid or inactive.");
+                if (await db.Programmes.AnyAsync(x => x.InstitutionId == institutionId && x.DepartmentId == request.ParentId && x.Code == code, cancellationToken)) return Conflict("Code already exists.");
+                var programme = new Programme { InstitutionId = institutionId, DepartmentId = request.ParentId, Name = name, Code = code, IsActive = request.IsActive };
                 db.Programmes.Add(programme); id = programme.Id;
                 break;
             case "levels":
-                if (request.ParentId is not null && !await db.Programmes.AnyAsync(x => x.Id == request.ParentId && x.Department.InstitutionId == institutionId && x.IsActive, cancellationToken))
+                if (request.ParentId is not null && !await db.Programmes.AnyAsync(x => x.Id == request.ParentId && x.InstitutionId == institutionId && x.IsActive, cancellationToken))
                     return BadRequest("The parent programme is invalid or inactive.");
                 if (await db.AcademicLevels.AnyAsync(x => x.InstitutionId == institutionId && x.ProgrammeId == request.ParentId && x.Name == name, cancellationToken)) return Conflict("Level already exists.");
                 var level = new AcademicLevel { InstitutionId = institutionId, ProgrammeId = request.ParentId, Name = name, SortOrder = request.SortOrder, IsActive = request.IsActive };
@@ -152,10 +152,10 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
                 department.Name = name; department.Code = code; department.IsActive = request.IsActive;
                 break;
             case "programmes":
-                var programme = await db.Programmes.SingleOrDefaultAsync(x => x.Id == id && x.Department.InstitutionId == institutionId, cancellationToken);
+                var programme = await db.Programmes.SingleOrDefaultAsync(x => x.Id == id && x.InstitutionId == institutionId, cancellationToken);
                 if (programme is null) return NotFound();
                 if (request.ParentId != programme.DepartmentId) return BadRequest("Moving a programme is not supported.");
-                if (await db.Programmes.AnyAsync(x => x.Id != id && x.DepartmentId == programme.DepartmentId && x.Code == code, cancellationToken)) return Conflict("Code already exists.");
+                if (await db.Programmes.AnyAsync(x => x.Id != id && x.InstitutionId == institutionId && x.DepartmentId == programme.DepartmentId && x.Code == code, cancellationToken)) return Conflict("Code already exists.");
                 programme.Name = name; programme.Code = code; programme.IsActive = request.IsActive;
                 break;
             case "levels":
@@ -213,7 +213,7 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
                 break;
             case "programmes":
                 var programme = await db.Programmes.SingleOrDefaultAsync(
-                    x => x.Id == id && x.Department.InstitutionId == institutionId, cancellationToken);
+                    x => x.Id == id && x.InstitutionId == institutionId, cancellationToken);
                 if (programme is null) return NotFound();
                 programmes.Add(programme);
                 name = programme.Name;
@@ -243,8 +243,8 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
         {
             var departmentIds = departments.Select(x => x.Id).ToArray();
             programmes = await db.Programmes
-                .Where(x => x.Department.InstitutionId == institutionId
-                    && departmentIds.Contains(x.DepartmentId))
+                .Where(x => x.InstitutionId == institutionId
+                    && x.DepartmentId.HasValue && departmentIds.Contains(x.DepartmentId.Value))
                 .ToListAsync(cancellationToken);
         }
 

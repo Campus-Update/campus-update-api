@@ -24,6 +24,7 @@ public sealed class Institution : Entity
     public ICollection<Faculty> Faculties { get; set; } = [];
     public ICollection<College> Colleges { get; set; } = [];
     public ICollection<Department> Departments { get; set; } = [];
+    public ICollection<Programme> Programmes { get; set; } = [];
     public ICollection<AcademicLevel> Levels { get; set; } = [];
     public ICollection<AcademicCalendar> AcademicCalendars { get; set; } = [];
 }
@@ -88,8 +89,10 @@ public sealed class Programme : Entity
     public required string Name { get; set; }
     public required string Code { get; set; }
     public bool IsActive { get; set; } = true;
-    public Guid DepartmentId { get; set; }
-    public Department Department { get; set; } = null!;
+    public Guid InstitutionId { get; set; }
+    public Institution Institution { get; set; } = null!;
+    public Guid? DepartmentId { get; set; }
+    public Department? Department { get; set; }
     public ICollection<AcademicLevel> Levels { get; set; } = [];
 }
 
