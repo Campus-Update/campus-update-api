@@ -846,7 +846,10 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("DepartmentId")
+                    b.Property<Guid?>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("InstitutionId")
                         .HasColumnType("uuid");
 
                     b.Property<bool>("IsActive")
@@ -864,6 +867,10 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("DepartmentId", "Code")
                         .IsUnique();
+
+                    b.HasIndex("InstitutionId", "Code")
+                        .IsUnique()
+                        .HasFilter("\"DepartmentId\" IS NULL");
 
                     b.ToTable("Programmes");
                 });
@@ -1293,10 +1300,17 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.HasOne("CampusUpdate.Domain.Schools.Department", "Department")
                         .WithMany("Programmes")
                         .HasForeignKey("DepartmentId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("CampusUpdate.Domain.Schools.Institution", "Institution")
+                        .WithMany("Programmes")
+                        .HasForeignKey("InstitutionId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Department");
+
+                    b.Navigation("Institution");
                 });
 
             modelBuilder.Entity("CampusUpdate.Domain.Users.AppUser", b =>
@@ -1429,6 +1443,8 @@ namespace CampusUpdate.Infrastructure.Persistence.Migrations
                     b.Navigation("Faculties");
 
                     b.Navigation("Levels");
+
+                    b.Navigation("Programmes");
                 });
 
             modelBuilder.Entity("CampusUpdate.Domain.Schools.Programme", b =>

@@ -2,6 +2,8 @@
 
 ## School-wide levels and emergency alerts
 
+`POST /admin/schools/{institutionId}/structure/programmes` accepts `{ "name": "Interdisciplinary Studies", "code": "IDS" }` without `parentId` to create a school-wide programme. Set `parentId` to a department ID for a department programme. School-wide programmes appear in the top-level `programmes` array of the school response; department programmes stay nested under `departments[].programmes`. `PUT` uses the existing parent value; moving a programme between scopes is not supported. Students and staff can register for a school-wide `programmeId` without a `departmentId`, including when the school disables departments.
+
 `POST /admin/schools/{institutionId}/structure/levels` accepts `{ "name": "100 level", "sortOrder": 100 }` without `parentId`. Such a level belongs to the institution and appears in the top-level `levels` array of school and institution responses. The optional `parentId` remains supported for existing programme-linked levels. `PUT /admin/schools/{institutionId}/structure/levels/{id}` uses the same `parentId` value (or omits it for a school-wide level). A programme is not required to use academic levels.
 
 `POST /emergency-alerts` accepts `targetAudience` (`All`, `Students`, or `Staff`) and optional `collegeId`, `facultyId`, `departmentId`, `programmeId`, and `academicLevelId`. The API derives missing parent scope IDs, validates that each belongs to the sender's active institution, and computes recipients itself. `All` targets students and staff; omitted targeting preserves that behavior. Only LeadSchoolAdmin and SuperAdmin may call this endpoint.
@@ -17,6 +19,8 @@ All routes below are prefixed with `/api/v1` and require a bearer token unless s
 `GET /admin/lead-administrators` lists LeadSchoolAdmin accounts for SuperAdmin. It returns the same paginated response as `GET /admin/users`, with optional `institutionId`, `isActive`, `search`, `page`, and `pageSize` query parameters.
 
 SuperAdmin can invite a scoped administrator for any active institution through `POST /admin/administrators` or `POST /admin/administrators/invite`. The request must include a valid scope ID for its role: `collegeId` for CollegeAdmin, `facultyId` for FacultyAdmin, or `departmentId` for DepartmentAdmin. SuperAdmin cannot change a sub-administrator's role or scope through `PATCH /admin/administrators/{id}`; that remains a LeadSchoolAdmin action.
+
+`GET /admin/lead-administrators` lists LeadSchoolAdmin accounts for SuperAdmin. It returns the same paginated response as `GET /admin/users`, with optional `institutionId`, `isActive`, `search`, `page`, and `pageSize` query parameters.
 
 Stable numeric role values are `Student=0`, `Staff=1`, `SuperAdmin=3`, `LeadSchoolAdmin=4`, `FacultyAdmin=7`, `DepartmentAdmin=8`, and `CollegeAdmin=10`. Values 2, 5, 6, and 9 are reserved. JSON accepts role names or numbers and returns names. CourseRep is retired; existing CourseRep accounts are deactivated by the migration until a LeadSchoolAdmin reassigns them through a supported account flow.
 

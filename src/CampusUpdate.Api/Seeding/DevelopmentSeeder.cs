@@ -38,6 +38,7 @@ public static class DevelopmentSeeder
             Faculties = [faculty]
         };
         department.Institution = institution;
+        programme.Institution = institution;
         foreach (var academicLevel in programme.Levels)
             academicLevel.Institution = institution;
         db.Institutions.Add(institution);

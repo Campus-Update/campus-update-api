@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using CampusUpdate.Api.Contracts;
 using CampusUpdate.Domain.Content;
 using CampusUpdate.Domain.Schools;
 using CampusUpdate.Domain.Users;
@@ -66,6 +67,55 @@ public sealed class SchoolStructureDeletionTests : IDisposable
     }
 
     private sealed record StructureCreated(Guid Id, string Code);
+
+    [Fact]
+    public async Task SchoolWideProgrammeCanOwnLevelsAndBeSelectedAtRegistration()
+    {
+        var basePath = $"/api/v1/admin/schools/{_factory.SchoolId}/structure";
+        var programmeResponse = await _client.PostAsJsonAsync($"{basePath}/programmes", new
+        {
+            name = "Interdisciplinary Studies",
+            code = "IDS"
+        });
+        Assert.Equal(HttpStatusCode.Created, programmeResponse.StatusCode);
+        var programme = await programmeResponse.Content.ReadFromJsonAsync<StructureCreated>();
+
+        var levelResponse = await _client.PostAsJsonAsync($"{basePath}/levels", new
+        {
+            name = "100 Level",
+            parentId = programme!.Id
+        });
+        Assert.Equal(HttpStatusCode.Created, levelResponse.StatusCode);
+        var level = await levelResponse.Content.ReadFromJsonAsync<StructureCreated>();
+
+        var schools = await _client.GetFromJsonAsync<InstitutionResponse[]>("/api/v1/schools");
+        var school = Assert.Single(schools!, x => x.Id == _factory.SchoolId);
+        var listedProgramme = Assert.Single(school.Programmes, x => x.Id == programme.Id);
+        Assert.Null(listedProgramme.DepartmentId);
+        Assert.Contains(listedProgramme.Levels, x => x.Id == level!.Id);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            var institution = await db.Institutions.SingleAsync(x => x.Id == _factory.SchoolId);
+            institution.UsesDepartments = false;
+            await db.SaveChangesAsync();
+        }
+
+        var registration = await _client.PostAsJsonAsync("/api/v1/auth/register", new
+        {
+            email = "schoolwide-programme@example.test",
+            password = "CampusUpdate1#",
+            firstName = "Schoolwide",
+            lastName = "Student",
+            role = UserRole.Student,
+            institutionId = _factory.SchoolId,
+            programmeId = programme.Id,
+            academicLevelId = level!.Id
+        });
+        Assert.Equal(HttpStatusCode.Created, registration.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Delete("programmes", programme.Id)).StatusCode);
+    }
 
     [Fact]
     public async Task DeleteSupportsEveryKindAndPreservesSchoolWideLevelsWhenDeletingParents()
@@ -216,7 +266,7 @@ public sealed class SchoolStructureDeletionTests : IDisposable
             Name = "Department",
             Code = "DEP"
         };
-        var programme = new Programme { DepartmentId = department.Id, Name = "Programme", Code = "PROG" };
+        var programme = new Programme { InstitutionId = _factory.SchoolId, DepartmentId = department.Id, Name = "Programme", Code = "PROG" };
         var level = new AcademicLevel
         {
             InstitutionId = _factory.SchoolId,
