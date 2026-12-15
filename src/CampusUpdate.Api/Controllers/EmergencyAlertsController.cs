@@ -52,7 +52,7 @@ public sealed class EmergencyAlertsController(
         if (programmeId is not null)
         {
             var programme = await db.Programmes.AsNoTracking()
-                .SingleOrDefaultAsync(x => x.Id == programmeId && x.Department.InstitutionId == sender.InstitutionId && x.IsActive, cancellationToken);
+                .SingleOrDefaultAsync(x => x.Id == programmeId && x.InstitutionId == sender.InstitutionId && x.IsActive, cancellationToken);
             if (programme is null || (departmentId is not null && departmentId != programme.DepartmentId))
                 return BadRequest(new ProblemDetails { Title = "The selected programme is outside this institution or scope." });
             departmentId = programme.DepartmentId;
