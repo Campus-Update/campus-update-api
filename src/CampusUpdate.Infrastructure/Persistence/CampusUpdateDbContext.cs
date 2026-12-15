@@ -132,6 +132,10 @@ public sealed class CampusUpdateDbContext(DbContextOptions<CampusUpdateDbContext
             entity.Property(x => x.Name).HasMaxLength(200);
             entity.Property(x => x.Code).HasMaxLength(200);
             entity.HasIndex(x => new { x.DepartmentId, x.Code }).IsUnique();
+            entity.HasIndex(x => new { x.InstitutionId, x.Code }).IsUnique()
+                .HasFilter("\"DepartmentId\" IS NULL");
+            entity.HasOne(x => x.Institution).WithMany(x => x.Programmes).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Department).WithMany(x => x.Programmes).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<AcademicLevel>(entity =>

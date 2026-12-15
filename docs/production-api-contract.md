@@ -2,6 +2,8 @@
 
 ## School-wide levels and emergency alerts
 
+`POST /admin/schools/{institutionId}/structure/programmes` accepts `{ "name": "Interdisciplinary Studies", "code": "IDS" }` without `parentId` to create a school-wide programme. Set `parentId` to a department ID for a department programme. School-wide programmes appear in the top-level `programmes` array of the school response; department programmes stay nested under `departments[].programmes`. `PUT` uses the existing parent value; moving a programme between scopes is not supported. Students and staff can register for a school-wide `programmeId` without a `departmentId`, including when the school disables departments.
+
 `POST /admin/schools/{institutionId}/structure/levels` accepts `{ "name": "100 level", "sortOrder": 100 }` without `parentId`. Such a level belongs to the institution and appears in the top-level `levels` array of school and institution responses. The optional `parentId` remains supported for existing programme-linked levels. `PUT /admin/schools/{institutionId}/structure/levels/{id}` uses the same `parentId` value (or omits it for a school-wide level). A programme is not required to use academic levels.
 
 `POST /emergency-alerts` accepts `targetAudience` (`All`, `Students`, or `Staff`) and optional `collegeId`, `facultyId`, `departmentId`, `programmeId`, and `academicLevelId`. The API derives missing parent scope IDs, validates that each belongs to the sender's active institution, and computes recipients itself. `All` targets students and staff; omitted targeting preserves that behavior. Only LeadSchoolAdmin and SuperAdmin may call this endpoint.

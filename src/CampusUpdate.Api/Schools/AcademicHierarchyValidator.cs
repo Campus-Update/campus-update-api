@@ -14,7 +14,7 @@ internal static class AcademicHierarchyValidator
         if (school is null ||
             (!school.UsesColleges && collegeId is not null) ||
             (!school.UsesFaculties && facultyId is not null) ||
-            (!school.UsesDepartments && (departmentId is not null || programmeId is not null)) ||
+            (!school.UsesDepartments && departmentId is not null) ||
             (!school.UsesAcademicLevels && academicLevelId is not null))
             return false;
 
@@ -39,8 +39,9 @@ internal static class AcademicHierarchyValidator
             if (!await departments.AnyAsync(cancellationToken)) return false;
         }
 
-        if (programmeId is not null && (departmentId is null || !await db.Programmes.AnyAsync(
-                x => x.Id == programmeId && x.DepartmentId == departmentId && x.IsActive, cancellationToken)))
+        if (programmeId is not null && !await db.Programmes.AnyAsync(
+                x => x.Id == programmeId && x.InstitutionId == institutionId &&
+                    x.DepartmentId == departmentId && x.IsActive, cancellationToken))
             return false;
         if (academicLevelId is not null && !await db.AcademicLevels.AnyAsync(
                 x => x.Id == academicLevelId && x.InstitutionId == institutionId &&

@@ -83,5 +83,6 @@ public sealed class DepartmentsController(CampusUpdateDbContext db) : Controller
             programme.Code,
             programme.Levels.OrderBy(x => x.SortOrder)
                 .Select(level => new AcademicLevelResponse(level.Id, level.Name, level.SortOrder)).ToArray()
-        )).ToArray());
+        )
+        { DepartmentId = department.Id }).ToArray());
 }
