@@ -379,31 +379,24 @@ public sealed class AdministratorWorkflowTests : IDisposable
     }
 
     [Fact]
-    public async Task LeadSchoolAdminMustSubmitCalendarDraftBeforePublishing()
+    public async Task LeadSchoolAdminCanPublishCalendarDraftWithoutApprovalOrImage()
     {
         Login(UserRole.LeadSchoolAdmin);
+        var effectiveDate = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
         var create = await _client.PostAsJsonAsync("/api/v1/calendar/json",
             new CreateAcademicCalendarRequest(
-                _factory.SchoolId, "Calendar draft", "2026/2027", "https://example.test/calendar.png",
-                DateTimeOffset.UtcNow, false, "Draft"));
+                _factory.SchoolId, "Calendar draft", "2026/2027", string.Empty,
+                effectiveDate, false, "Draft"));
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var calendar = await create.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
         Assert.NotNull(calendar);
 
-        Assert.Equal(HttpStatusCode.Conflict,
-            (await _client.PostAsync($"/api/v1/calendar/{calendar.Id}/publish", null)).StatusCode);
-        var submit = await _client.PostAsync($"/api/v1/calendar/{calendar.Id}/submit", null);
-        Assert.Equal(HttpStatusCode.OK, submit.StatusCode);
-
-        Login(UserRole.LeadSchoolAdmin);
-        var pending = await _client.GetFromJsonAsync<AcademicCalendarResponse[]>(
-            "/api/v1/calendar/manage?status=PendingApproval", JsonOptions);
-        Assert.Contains(pending!, item => item.Id == calendar.Id);
         var publish = await _client.PostAsync($"/api/v1/calendar/{calendar.Id}/publish", null);
         Assert.Equal(HttpStatusCode.OK, publish.StatusCode);
         var published = await publish.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
         Assert.Equal("Published", published!.Status);
         Assert.True(published.IsOfficial);
+        Assert.Equal(effectiveDate, published.PublishedAt);
 
         Assert.Equal(HttpStatusCode.Conflict,
             (await _client.DeleteAsync($"/api/v1/calendar/{calendar.Id}")).StatusCode);
@@ -418,6 +411,42 @@ public sealed class AdministratorWorkflowTests : IDisposable
         Assert.False(unpublished.IsOfficial);
         Assert.Equal(HttpStatusCode.NoContent,
             (await _client.DeleteAsync($"/api/v1/calendar/{calendar.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task InstitutionAdminWithPublishPermissionCanPublishCalendarDraft()
+    {
+        Login(UserRole.FacultyAdmin);
+        var create = await _client.PostAsJsonAsync("/api/v1/calendar/json",
+            new CreateAcademicCalendarRequest(
+                _factory.SchoolId, "Faculty admin calendar", "2026/2027", null,
+                DateTimeOffset.UtcNow, false, "Draft"));
+
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var calendar = await create.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
+        Assert.NotNull(calendar);
+
+        var publish = await _client.PostAsync($"/api/v1/calendar/{calendar.Id}/publish", null);
+        Assert.Equal(HttpStatusCode.OK, publish.StatusCode);
+        var published = await publish.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
+        Assert.Equal("Published", published!.Status);
+        Assert.True(published.IsOfficial);
+    }
+
+    [Fact]
+    public async Task LeadSchoolAdminCanStillPublishLegacyPendingCalendar()
+    {
+        Login(UserRole.LeadSchoolAdmin);
+        var create = await _client.PostAsJsonAsync("/api/v1/calendar/json",
+            new CreateAcademicCalendarRequest(
+                _factory.SchoolId, "Legacy calendar", "2026/2027", "https://example.test/calendar.png",
+                DateTimeOffset.UtcNow, false, "Draft"));
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var calendar = await create.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
+        Assert.NotNull(calendar);
+
+        Assert.Equal(HttpStatusCode.OK, (await _client.PostAsync($"/api/v1/calendar/{calendar.Id}/submit", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _client.PostAsync($"/api/v1/calendar/{calendar.Id}/publish", null)).StatusCode);
     }
 
     [Fact]
