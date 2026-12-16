@@ -171,8 +171,8 @@ public sealed record CreateInitialLeadSchoolAdminRequest(
 public sealed record CreateInstitutionAdministratorRequest(
     [Required, EmailAddress] string Email,
     [MinLength(12)] string? Password,
-    [Required, MaxLength(100)] string FirstName,
-    [Required, MaxLength(100)] string LastName,
+    [MaxLength(100)] string? FirstName,
+    [MaxLength(100)] string? LastName,
     Guid InstitutionId,
     UserRole Role,
     Guid? FacultyId = null,
@@ -180,7 +180,10 @@ public sealed record CreateInstitutionAdministratorRequest(
     AdminPermissionsRequest? Permissions = null,
     Guid? ProgrammeId = null,
     Guid? AcademicLevelId = null,
-    Guid? CollegeId = null);
+    Guid? CollegeId = null)
+{
+    [MaxLength(201)] public string? Name { get; init; }
+}
 
 public sealed record AdminPermissionsRequest(
     bool CanCreate = true,

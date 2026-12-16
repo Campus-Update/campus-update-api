@@ -156,8 +156,6 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
         if (user.Role != UserRole.SuperAdmin && calendar.InstitutionId != user.InstitutionId) return Forbid();
         if (calendar.Status != AcademicCalendarStatus.PendingApproval)
             return Conflict(new ProblemDetails { Title = "Only calendars pending approval can be published." });
-        if (string.IsNullOrWhiteSpace(calendar.ImageUrl))
-            return BadRequest(new ProblemDetails { Title = "Add a calendar image before publishing." });
         var previousStatus = calendar.Status;
         var previous = await db.AcademicCalendars.Where(x => x.InstitutionId == calendar.InstitutionId && x.IsOfficial && x.Id != id).ToListAsync(cancellationToken);
         foreach (var old in previous) old.IsOfficial = false;
@@ -264,8 +262,6 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
         if (user.Role != UserRole.SuperAdmin && calendar.InstitutionId != user.InstitutionId) return Forbid();
         if (calendar.Status != AcademicCalendarStatus.Draft)
             return Conflict(new ProblemDetails { Title = "Only calendar drafts can be submitted for approval." });
-        if (string.IsNullOrWhiteSpace(calendar.ImageUrl))
-            return BadRequest(new ProblemDetails { Title = "Add a calendar image before submitting it." });
 
         calendar.Status = AcademicCalendarStatus.PendingApproval;
         calendar.SubmittedAt = DateTimeOffset.UtcNow;
@@ -329,21 +325,24 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
             if (editedCalendar.Status is not (AcademicCalendarStatus.Draft or AcademicCalendarStatus.Rejected))
                 return Forbid();
         }
-        var storedImage = await CalendarImageStorage.StoreAsync(request.File, request.InstitutionId, storage, cancellationToken);
-        if (storedImage.Error is not null)
-            return BadRequest(new ProblemDetails { Title = storedImage.Error });
-        var key = storedImage.Key ?? throw new InvalidOperationException("Calendar image storage returned no key.");
-        var calendar = editedCalendar ?? new AcademicCalendar { InstitutionId = request.InstitutionId, Title = request.Title.Trim(), AcademicSession = request.AcademicSession.Trim(), ImageUrl = key, PublishedAt = DateTimeOffset.UtcNow, IsOfficial = false, Status = AcademicCalendarStatus.Draft };
+        string? key = null;
+        if (request.File is not null)
+        {
+            var storedImage = await CalendarImageStorage.StoreAsync(request.File, request.InstitutionId, storage, cancellationToken);
+            if (storedImage.Error is not null)
+                return BadRequest(new ProblemDetails { Title = storedImage.Error });
+            key = storedImage.Key;
+        }
+        var calendar = editedCalendar ?? new AcademicCalendar { InstitutionId = request.InstitutionId, Title = request.Title.Trim(), AcademicSession = request.AcademicSession.Trim(), ImageUrl = string.Empty, PublishedAt = DateTimeOffset.UtcNow, IsOfficial = false, Status = AcademicCalendarStatus.Draft };
         calendar.Title = request.Title.Trim();
         calendar.AcademicSession = request.AcademicSession.Trim();
-        calendar.ImageUrl = key;
+        if (key is not null) calendar.ImageUrl = key;
         calendar.PublishedAt = request.PublishedAt ?? DateTimeOffset.UtcNow;
         calendar.IsOfficial = false;
         calendar.Status = AcademicCalendarStatus.Draft;
         if (editedCalendar is null) db.AcademicCalendars.Add(calendar);
         await db.SaveChangesAsync(cancellationToken);
-        var url = await storage.CreateDownloadUrlAsync(key, TimeSpan.FromMinutes(15), cancellationToken);
-        return Created("/api/v1/calendar/manage", ToResponse(calendar, url));
+        return Created("/api/v1/calendar/manage", await ToSignedResponse(calendar, cancellationToken));
     }
 
     [Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]

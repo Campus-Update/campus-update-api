@@ -85,6 +85,21 @@ public sealed class InstitutionAdministratorsController(
     {
         var caller = await GetCurrentUser(cancellationToken);
         if (caller is null) return Unauthorized();
+        var firstName = request.FirstName?.Trim();
+        var lastName = request.LastName?.Trim();
+        if (string.IsNullOrWhiteSpace(firstName) && string.IsNullOrWhiteSpace(lastName) &&
+            !string.IsNullOrWhiteSpace(request.Name))
+        {
+            var parts = request.Name.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 2)
+            {
+                firstName = parts[0];
+                lastName = parts[1];
+            }
+        }
+        if (string.IsNullOrWhiteSpace(firstName) || string.IsNullOrWhiteSpace(lastName) ||
+            firstName.Length > 100 || lastName.Length > 100)
+            return BadRequest(new ProblemDetails { Title = "Provide firstName and lastName, or a name containing both." });
         if (request.Role is not (UserRole.CollegeAdmin or UserRole.FacultyAdmin or UserRole.DepartmentAdmin))
             return BadRequest(new ProblemDetails { Title = "Only scoped sub-administrator roles can be assigned here." });
         if (caller.Role == UserRole.LeadSchoolAdmin && request.InstitutionId != caller.InstitutionId)
@@ -107,8 +122,8 @@ public sealed class InstitutionAdministratorsController(
         {
             Email = email,
             PasswordHash = string.Empty,
-            FirstName = request.FirstName.Trim(),
-            LastName = request.LastName.Trim(),
+            FirstName = firstName,
+            LastName = lastName,
             Role = request.Role,
             InstitutionId = request.InstitutionId,
             CollegeId = scope.CollegeId,
