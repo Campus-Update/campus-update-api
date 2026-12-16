@@ -50,7 +50,7 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
         return Ok(calendar);
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,CollegeAdmin,FacultyAdmin,DepartmentAdmin,SuperAdmin")]
     [HttpGet("manage")]
     public async Task<ActionResult<IReadOnlyList<AcademicCalendarResponse>>> ListForManagement(
         [FromQuery] Guid? institutionId,
@@ -59,7 +59,7 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
     {
         var user = await GetCurrentUser(cancellationToken);
         if (user is null) return Unauthorized();
-        if (!user.Role.CanManageCalendars()) return Forbid();
+        if (!user.CanManageCalendars()) return Forbid();
         var selectedInstitutionId = user.Role == UserRole.SuperAdmin ? institutionId : user.InstitutionId;
         if (selectedInstitutionId is null) return BadRequest(new ProblemDetails { Title = "institutionId is required for SuperAdmin." });
         if (user.Role != UserRole.SuperAdmin && institutionId.HasValue && institutionId != user.InstitutionId) return Forbid();
@@ -79,7 +79,7 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
         return Ok(response);
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,CollegeAdmin,FacultyAdmin,DepartmentAdmin,SuperAdmin")]
     [HttpPost("json")]
     public async Task<ActionResult<AcademicCalendarResponse>> Create(
         CreateAcademicCalendarRequest request,
@@ -88,11 +88,11 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
         var user = await GetCurrentUser(cancellationToken);
         if (user is null)
             return Unauthorized();
-        if (!user.Role.CanManageCalendars()) return Forbid();
+        if (!user.CanManageCalendars()) return Forbid();
         if (user.Role != UserRole.SuperAdmin && user.InstitutionId != request.InstitutionId)
             return Forbid();
         if (!TryParseStatus(request.Status, out var parsedStatus) || parsedStatus != AcademicCalendarStatus.Draft)
-            return BadRequest(new ProblemDetails { Title = "Calendars must be created as Draft and submitted for approval before publication." });
+            return BadRequest(new ProblemDetails { Title = "Calendars must be created as Draft before publication." });
         if (!await db.Institutions.AnyAsync(
                 x => x.Id == request.InstitutionId && x.IsActive,
                 cancellationToken))
@@ -123,13 +123,13 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
         return Created("/api/v1/calendar/latest", response);
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,CollegeAdmin,FacultyAdmin,DepartmentAdmin,SuperAdmin")]
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<AcademicCalendarResponse>> Replace(Guid id, CreateAcademicCalendarRequest request, CancellationToken cancellationToken)
     {
         var user = await GetCurrentUser(cancellationToken);
         if (user is null) return Unauthorized();
-        if (!user.Role.CanManageCalendars()) return Forbid();
+        if (!user.CanManageCalendars()) return Forbid();
         var calendar = await db.AcademicCalendars.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (calendar is null) return NotFound();
         if (user.Role != UserRole.SuperAdmin && (calendar.InstitutionId != user.InstitutionId || request.InstitutionId != user.InstitutionId)) return Forbid();
@@ -137,31 +137,30 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
             return Forbid();
         if (!await db.Institutions.AnyAsync(x => x.Id == request.InstitutionId && x.IsActive, cancellationToken)) return BadRequest();
         if (!TryParseStatus(request.Status, out var parsedStatus) || parsedStatus != AcademicCalendarStatus.Draft)
-            return BadRequest(new ProblemDetails { Title = "Calendar edits remain Draft; submit them for approval before publication." });
+            return BadRequest(new ProblemDetails { Title = "Calendar edits must be saved as Draft before publication." });
         calendar.InstitutionId = request.InstitutionId; calendar.Title = request.Title.Trim(); calendar.AcademicSession = request.AcademicSession.Trim();
         calendar.ImageUrl = string.IsNullOrWhiteSpace(request.ImageUrl) ? calendar.ImageUrl : request.ImageUrl.Trim(); calendar.PublishedAt = request.PublishedAt; calendar.Status = AcademicCalendarStatus.Draft; calendar.IsOfficial = false;
         await db.SaveChangesAsync(cancellationToken);
         return Ok(await ToSignedResponse(calendar, cancellationToken));
     }
 
-    [Authorize(Roles = "LeadSchoolAdmin,SuperAdmin")]
+    [Authorize(Roles = "LeadSchoolAdmin,CollegeAdmin,FacultyAdmin,DepartmentAdmin,SuperAdmin")]
     [HttpPost("{id:guid}/publish")]
     public async Task<ActionResult<AcademicCalendarResponse>> Publish(Guid id, CancellationToken cancellationToken)
     {
         var user = await GetCurrentUser(cancellationToken);
         if (user is null) return Unauthorized();
-        if (!user.Role.CanManageCalendars()) return Forbid();
+        if (!user.CanManageCalendars()) return Forbid();
         var calendar = await db.AcademicCalendars.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (calendar is null) return NotFound();
         if (user.Role != UserRole.SuperAdmin && calendar.InstitutionId != user.InstitutionId) return Forbid();
-        if (calendar.Status != AcademicCalendarStatus.PendingApproval)
-            return Conflict(new ProblemDetails { Title = "Only calendars pending approval can be published." });
+        if (calendar.Status is not (AcademicCalendarStatus.Draft or AcademicCalendarStatus.PendingApproval))
+            return Conflict(new ProblemDetails { Title = "Only draft or pending calendars can be published." });
         var previousStatus = calendar.Status;
         var previous = await db.AcademicCalendars.Where(x => x.InstitutionId == calendar.InstitutionId && x.IsOfficial && x.Id != id).ToListAsync(cancellationToken);
         foreach (var old in previous) old.IsOfficial = false;
         calendar.Status = AcademicCalendarStatus.Published;
         calendar.IsOfficial = true;
-        calendar.PublishedAt = DateTimeOffset.UtcNow;
         db.AuditLogs.Add(new AuditLog
         {
             ActorId = user.Id,
@@ -313,7 +312,7 @@ public sealed class CalendarController(CampusUpdateDbContext db, IMediaStorage s
         if (!user.Role.CanManageCalendars()) return Forbid();
         if (user.Role != UserRole.SuperAdmin && request.InstitutionId != user.InstitutionId) return Forbid();
         if (!TryParseStatus(request.Status, out var parsedStatus) || parsedStatus != AcademicCalendarStatus.Draft)
-            return BadRequest(new ProblemDetails { Title = "Calendar uploads create Drafts; submit them for approval before publication." });
+            return BadRequest(new ProblemDetails { Title = "Calendar uploads create Drafts before publication." });
         if (!await db.Institutions.AnyAsync(i => i.Id == request.InstitutionId && i.IsActive, cancellationToken))
             return BadRequest(new ProblemDetails { Title = "The selected institution is invalid." });
         AcademicCalendar? editedCalendar = null;

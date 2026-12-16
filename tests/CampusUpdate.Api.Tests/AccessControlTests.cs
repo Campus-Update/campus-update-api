@@ -1363,7 +1363,7 @@ public sealed class AccessControlTests : IDisposable
     }
 
     [Fact]
-    public async Task LeadSchoolAdminCanSubmitCalendarDraftForLeadApproval()
+    public async Task LeadSchoolAdminCanPublishCalendarDraftWithoutApproval()
     {
         Login(UserRole.LeadSchoolAdmin);
         var draftRequest = new CreateAcademicCalendarRequest(_factory.SchoolId, "2026/2027 Draft", "2026/2027",
@@ -1384,17 +1384,6 @@ public sealed class AccessControlTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/api/v1/calendar/current")).StatusCode);
 
         var publishResponse = await _client.PostAsync($"/api/v1/calendar/{draft.Id}/publish", null);
-        Assert.Equal(HttpStatusCode.Conflict, publishResponse.StatusCode);
-
-        var submitResponse = await _client.PostAsync($"/api/v1/calendar/{draft.Id}/submit", null);
-        Assert.Equal(HttpStatusCode.OK, submitResponse.StatusCode);
-        var submitted = await submitResponse.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
-        Assert.Equal("PendingApproval", submitted!.Status);
-        Assert.NotNull(submitted.SubmittedAt);
-        Assert.True(submitted.SubmittedAt >= draft.CreatedAt);
-
-        Login(UserRole.LeadSchoolAdmin);
-        publishResponse = await _client.PostAsync($"/api/v1/calendar/{draft.Id}/publish", null);
         Assert.Equal(HttpStatusCode.OK, publishResponse.StatusCode);
         var published = await publishResponse.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
         Assert.Equal("Published", published!.Status);
@@ -1409,7 +1398,7 @@ public sealed class AccessControlTests : IDisposable
     }
 
     [Fact]
-    public async Task CalendarUploadCompressesImageAndRemainsDraftUntilApproved()
+    public async Task CalendarUploadCompressesImageAndCanBePublishedDirectly()
     {
         Login(UserRole.LeadSchoolAdmin);
         using var image = new ImageMagick.MagickImage(ImageMagick.MagickColors.White, 100, 100);
@@ -1435,8 +1424,6 @@ public sealed class AccessControlTests : IDisposable
             Assert.Equal(ImageMagick.MagickFormat.WebP, compressed.Format);
         }
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/api/v1/calendar/current")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await _client.PostAsync($"/api/v1/calendar/{draft.Id}/submit", null)).StatusCode);
-        Login(UserRole.LeadSchoolAdmin);
         Assert.Equal(HttpStatusCode.OK, (await _client.PostAsync($"/api/v1/calendar/{draft.Id}/publish", null)).StatusCode);
         Login(UserRole.Student);
         var calendar = await _client.GetFromJsonAsync<AcademicCalendarResponse>("/api/v1/calendar/current");

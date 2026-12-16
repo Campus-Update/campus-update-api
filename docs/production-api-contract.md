@@ -49,3 +49,5 @@ SuperAdmin uses `PUT /admin/schools/{id}` to update school name, slug, state, ac
 Calendar responses include `createdAt`, nullable `submittedAt`, and `publishedAt`. `submittedAt` is set when `POST /calendar/{id}/submit` moves a Draft into PendingApproval; it is null for an unsubmitted Draft. These fields are available to the approval UI without a separate lookup.
 
 SuperAdmin can submit a calendar for an institution through the same submit route.
+
+Administrators with calendar publishing permission can publish a Draft directly with `POST /calendar/{id}/publish`; the endpoint also accepts legacy PendingApproval calendars. Direct publishing does not require an image. Calendar creation and edits still save Drafts first. The submit/reject routes remain available for legacy approval flows, but new school-admin clients should publish Drafts directly.
