@@ -92,6 +92,32 @@ public sealed class AdministratorWorkflowTests : IDisposable
     }
 
     [Fact]
+    public async Task SuperAdminCanInviteWithPortalFieldsOnly()
+    {
+        var college = new College { Name = "CU College", Code = "CU", InstitutionId = _factory.SchoolId };
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            db.Colleges.Add(college);
+            await db.SaveChangesAsync();
+        }
+
+        Login(UserRole.SuperAdmin);
+        var response = await _client.PostAsJsonAsync("/api/v1/admin/administrators/invite", new
+        {
+            email = "portal-admin@example.test",
+            institutionId = _factory.SchoolId,
+            role = "CollegeAdmin",
+            collegeId = college.Id
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<InstitutionAdministratorResponse>(JsonOptions);
+        Assert.Equal("College", created!.FirstName);
+        Assert.Equal("Administrator", created.LastName);
+        Assert.Equal(1, _factory.EmailSender.AdministratorInvitationSendCount);
+    }
+
+    [Fact]
     public async Task LeadSchoolAdminCanManageDelegatedAdministratorsInOwnInstitution()
     {
         Login(UserRole.LeadSchoolAdmin);
