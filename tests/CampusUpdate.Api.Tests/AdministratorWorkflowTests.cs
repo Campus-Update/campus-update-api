@@ -66,6 +66,32 @@ public sealed class AdministratorWorkflowTests : IDisposable
     }
 
     [Fact]
+    public async Task SuperAdminCanInviteUsingFullName()
+    {
+        var college = new College { Name = "Computing", Code = "COMP", InstitutionId = _factory.SchoolId };
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            db.Colleges.Add(college);
+            await db.SaveChangesAsync();
+        }
+
+        Login(UserRole.SuperAdmin);
+        var response = await _client.PostAsJsonAsync("/api/v1/admin/administrators", new
+        {
+            email = "full-name-admin@example.test",
+            name = "Ada Okafor",
+            institutionId = _factory.SchoolId,
+            role = "CollegeAdmin",
+            collegeId = college.Id
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<InstitutionAdministratorResponse>(JsonOptions);
+        Assert.Equal("Ada", created!.FirstName);
+        Assert.Equal("Okafor", created.LastName);
+    }
+
+    [Fact]
     public async Task LeadSchoolAdminCanManageDelegatedAdministratorsInOwnInstitution()
     {
         Login(UserRole.LeadSchoolAdmin);

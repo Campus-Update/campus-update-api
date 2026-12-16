@@ -592,6 +592,28 @@ public sealed class AccessControlTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/api/v1/calendar/latest")).StatusCode);
     }
 
+    [Fact]
+    public async Task CalendarCanBeCreatedAndPublishedWithoutAnImage()
+    {
+        Login(UserRole.SuperAdmin);
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(_factory.SchoolId.ToString()), "institutionId");
+        form.Add(new StringContent("2026/2027 calendar"), "title");
+        form.Add(new StringContent("2026/2027"), "academicSession");
+        var createdResponse = await _client.PostAsync("/api/v1/calendar", form);
+        Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
+        var created = await createdResponse.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
+        Assert.NotNull(created);
+        Assert.Equal(string.Empty, created.ImageUrl);
+
+        Assert.Equal(HttpStatusCode.OK,
+            (await _client.PostAsync($"/api/v1/calendar/{created.Id}/submit", null)).StatusCode);
+        var publishedResponse = await _client.PostAsync($"/api/v1/calendar/{created.Id}/publish", null);
+        Assert.Equal(HttpStatusCode.OK, publishedResponse.StatusCode);
+        var published = await publishedResponse.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
+        Assert.Equal(string.Empty, published!.ImageUrl);
+    }
+
     [Theory]
     [InlineData(UserRole.Student)]
     [InlineData(UserRole.Staff)]

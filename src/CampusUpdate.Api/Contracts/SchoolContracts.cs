@@ -71,5 +71,5 @@ public sealed class CalendarUploadRequest
     [Required, MaxLength(50)] public string AcademicSession { get; set; } = "";
     public string Status { get; set; } = "Draft";
     public DateTimeOffset? PublishedAt { get; set; }
-    [Required] public Microsoft.AspNetCore.Http.IFormFile File { get; set; } = null!;
+    public Microsoft.AspNetCore.Http.IFormFile? File { get; set; }
 }
