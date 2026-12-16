@@ -97,6 +97,18 @@ public sealed class InstitutionAdministratorsController(
                 lastName = parts[1];
             }
         }
+        if (string.IsNullOrWhiteSpace(firstName) && string.IsNullOrWhiteSpace(lastName) &&
+            string.IsNullOrWhiteSpace(request.Name))
+        {
+            firstName = request.Role switch
+            {
+                UserRole.CollegeAdmin => "College",
+                UserRole.FacultyAdmin => "Faculty",
+                UserRole.DepartmentAdmin => "Department",
+                _ => "School"
+            };
+            lastName = "Administrator";
+        }
         if (string.IsNullOrWhiteSpace(firstName) || string.IsNullOrWhiteSpace(lastName) ||
             firstName.Length > 100 || lastName.Length > 100)
             return BadRequest(new ProblemDetails { Title = "Provide firstName and lastName, or a name containing both." });
