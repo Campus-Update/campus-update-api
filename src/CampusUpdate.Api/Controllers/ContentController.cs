@@ -297,6 +297,8 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
             Summary = request.Summary?.Trim(),
             Category = request.Category?.Trim(),
             Type = request.Type,
+            Status = PublishesImmediatelyOnCreate(author) ? ContentStatus.Published : ContentStatus.Draft,
+            PublishedAt = PublishesImmediatelyOnCreate(author) ? DateTimeOffset.UtcNow : null,
             Urgency = request.Urgency,
             SourceType = request.SourceType,
             SourceName = request.SourceName.Trim(),
@@ -326,6 +328,8 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         Audit("ContentCreated", item.Id, request.Audiences.First().InstitutionId,
             new { targetType = "Content", actionTag = ContentActionTag(item.Type), item.Title, audienceInstitutionIds = request.Audiences.Select(a => a.InstitutionId).Distinct().ToArray() });
         await db.SaveChangesAsync(cancellationToken);
+        if (item.Status == ContentStatus.Published)
+            await notifications.QueuePublishedContentAsync(item, cancellationToken);
         var response = await ToResponseAsync(item, cancellationToken);
         return CreatedAtAction(nameof(GetById), new { id = item.Id }, response);
     }
@@ -492,6 +496,8 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
             ? await db.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.IsActive, cancellationToken) : null;
 
     private static bool IsLead(AppUser user) => user.Role is UserRole.LeadSchoolAdmin or UserRole.SuperAdmin;
+    private static bool PublishesImmediatelyOnCreate(AppUser user) =>
+        user.Role is UserRole.CollegeAdmin or UserRole.FacultyAdmin or UserRole.DepartmentAdmin;
     private static bool CanCreate(AppUser user) => IsLead(user) || user.AdminPermissions.CanCreate;
     private static bool CanEdit(AppUser user) => IsLead(user) || user.AdminPermissions.CanEdit;
     private static bool CanPublish(AppUser user) => IsLead(user) || user.AdminPermissions.CanPublish;

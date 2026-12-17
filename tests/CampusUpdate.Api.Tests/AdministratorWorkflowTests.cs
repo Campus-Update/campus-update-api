@@ -270,6 +270,8 @@ public sealed class AdministratorWorkflowTests : IDisposable
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var content = await create.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
         Assert.NotNull(content);
+        Assert.Equal(ContentStatus.Published, content.Status);
+        Assert.NotNull(content.PublishedAt);
         Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync($"/api/v1/content/{content.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,
             (await _client.GetAsync($"/api/v1/content/{_factory.PendingEventId}")).StatusCode);
@@ -294,6 +296,70 @@ public sealed class AdministratorWorkflowTests : IDisposable
         Login(UserRole.DepartmentAdmin, canPublishInstitutionWide: true);
         Assert.Equal(HttpStatusCode.Forbidden, (await _client.PatchAsJsonAsync($"/api/v1/content/{leadDraft.Id}/status",
             new ChangeContentStatusRequest(ContentStatus.Published))).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(UserRole.CollegeAdmin, ContentType.News)]
+    [InlineData(UserRole.CollegeAdmin, ContentType.Announcement)]
+    [InlineData(UserRole.CollegeAdmin, ContentType.Event)]
+    [InlineData(UserRole.CollegeAdmin, ContentType.Advertisement)]
+    [InlineData(UserRole.FacultyAdmin, ContentType.News)]
+    [InlineData(UserRole.FacultyAdmin, ContentType.Announcement)]
+    [InlineData(UserRole.FacultyAdmin, ContentType.Event)]
+    [InlineData(UserRole.FacultyAdmin, ContentType.Advertisement)]
+    [InlineData(UserRole.DepartmentAdmin, ContentType.News)]
+    [InlineData(UserRole.DepartmentAdmin, ContentType.Announcement)]
+    [InlineData(UserRole.DepartmentAdmin, ContentType.Event)]
+    [InlineData(UserRole.DepartmentAdmin, ContentType.Advertisement)]
+    public async Task ScopedAdminsPublishAllCreatedContentTypesImmediately(UserRole role, ContentType type)
+    {
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            db.Colleges.Add(new College
+            {
+                Id = _factory.OwnCollegeId,
+                Name = "College of Science",
+                Code = "SCI",
+                InstitutionId = _factory.SchoolId
+            });
+            await db.SaveChangesAsync();
+            var faculty = await db.Faculties.SingleAsync(x => x.Id == _factory.OwnFacultyId);
+            faculty.CollegeId = _factory.OwnCollegeId;
+            await db.SaveChangesAsync();
+        }
+
+        Login(role);
+        var now = DateTimeOffset.UtcNow;
+        var audience = role switch
+        {
+            UserRole.CollegeAdmin => new AudienceRequest(_factory.SchoolId, null, null, null, null, CollegeId: _factory.OwnCollegeId),
+            UserRole.FacultyAdmin => new AudienceRequest(_factory.SchoolId, _factory.OwnFacultyId, null, null, null, CollegeId: _factory.OwnCollegeId),
+            _ => new AudienceRequest(_factory.SchoolId, _factory.OwnFacultyId, _factory.OwnDepartmentId, null, null, CollegeId: _factory.OwnCollegeId)
+        };
+        var request = new CreateContentRequest(
+            $"Immediate {type} from {role}",
+            "Published at creation for staging verification.",
+            null,
+            type,
+            UrgencyLevel.Normal,
+            type == ContentType.Advertisement ? SourceType.Sponsored : SourceType.Official,
+            "Campus Update",
+            type == ContentType.Event ? now.AddDays(1) : null,
+            type == ContentType.Event ? now.AddDays(1).AddHours(1) : null,
+            type == ContentType.Event ? "Main auditorium" : null,
+            null,
+            type == ContentType.Advertisement ? "Campus sponsor" : null,
+            type == ContentType.Advertisement ? "https://example.test/campaign" : null,
+            [audience]);
+
+        var response = await _client.PostAsJsonAsync("/api/v1/content/json", request);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await response.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
+        Assert.NotNull(created);
+        Assert.Equal(type, created.Type);
+        Assert.Equal(ContentStatus.Published, created.Status);
+        Assert.NotNull(created.PublishedAt);
     }
 
     [Fact]

@@ -1300,7 +1300,8 @@ public sealed class AccessControlTests : IDisposable
         var created = await create.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
         Assert.NotNull(created);
         Assert.Equal(ContentType.Event, created.Type);
-        Assert.Equal(ContentStatus.Draft, created.Status);
+        Assert.Equal(ContentStatus.Published, created.Status);
+        Assert.NotNull(created.PublishedAt);
 
         using (var scope = _factory.Services.CreateScope())
         {
