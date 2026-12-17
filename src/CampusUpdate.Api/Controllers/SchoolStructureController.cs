@@ -16,7 +16,8 @@ public sealed record SchoolStructureRequest(
     [MaxLength(200)] string? Code,
     Guid? ParentId = null,
     int SortOrder = 0,
-    bool IsActive = true);
+    bool IsActive = true,
+    [Range(0, int.MaxValue)] int? ExpectedStudentCount = null);
 
 public sealed record SchoolStructureSettingsRequest(
     [Required] bool? UsesColleges,
@@ -29,6 +30,18 @@ public sealed record SchoolStructureSettingsRequest(
 [Route("api/v1/admin/schools/{institutionId:guid}/structure")]
 public sealed class SchoolStructureController(CampusUpdateDbContext db) : ControllerBase
 {
+    [HttpGet("colleges/count")]
+    public async Task<ActionResult<CollegeCountResponse>> GetCollegeCount(
+        Guid institutionId, CancellationToken cancellationToken)
+    {
+        if (!await db.Institutions.AnyAsync(x => x.Id == institutionId, cancellationToken))
+            return NotFound();
+
+        var count = await db.Colleges.CountAsync(
+            college => college.InstitutionId == institutionId, cancellationToken);
+        return Ok(new CollegeCountResponse(institutionId, count));
+    }
+
     [HttpGet("settings")]
     public async Task<ActionResult<SchoolStructureSettingsResponse>> GetSettings(
         Guid institutionId, CancellationToken cancellationToken)
@@ -70,6 +83,9 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
     {
         if (!await db.Institutions.AnyAsync(x => x.Id == institutionId, cancellationToken)) return NotFound();
         if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest("Name is required.");
+        if (!string.Equals(kind, "departments", StringComparison.OrdinalIgnoreCase) &&
+            request.ExpectedStudentCount.HasValue)
+            return BadRequest("ExpectedStudentCount is only supported for departments.");
         var name = request.Name.Trim();
         var code = string.IsNullOrWhiteSpace(request.Code) ? name : request.Code.Trim();
         if (kind != "levels" && code.Length > 200) return BadRequest("Code must be at most 200 characters.");
@@ -94,7 +110,15 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
                 if (request.ParentId is not null && !await db.Faculties.AnyAsync(x => x.Id == request.ParentId && x.InstitutionId == institutionId && x.IsActive && (x.College == null || x.College.IsActive), cancellationToken))
                     return BadRequest("The parent faculty is invalid or inactive.");
                 if (await db.Departments.AnyAsync(x => x.InstitutionId == institutionId && x.Code == code, cancellationToken)) return Conflict("Code already exists.");
-                var department = new Department { InstitutionId = institutionId, FacultyId = request.ParentId, Name = name, Code = code, IsActive = request.IsActive };
+                var department = new Department
+                {
+                    InstitutionId = institutionId,
+                    FacultyId = request.ParentId,
+                    Name = name,
+                    Code = code,
+                    IsActive = request.IsActive,
+                    ExpectedStudentCount = request.ExpectedStudentCount
+                };
                 db.Departments.Add(department); id = department.Id;
                 break;
             case "programmes":
@@ -116,7 +140,9 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        return Created($"/api/v1/admin/schools/{institutionId}/structure/{kind}/{id}", new { id, institutionId, kind, name, code, request.ParentId, request.SortOrder, request.IsActive });
+        return Created($"/api/v1/admin/schools/{institutionId}/structure/{kind}/{id}",
+            new { id, institutionId, kind, name, code, request.ParentId, request.SortOrder, request.IsActive,
+                request.ExpectedStudentCount });
     }
 
     [HttpPut("{kind}/{id:guid}")]
@@ -124,6 +150,9 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
         SchoolStructureRequest request, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest("Name is required.");
+        if (!string.Equals(kind, "departments", StringComparison.OrdinalIgnoreCase) &&
+            request.ExpectedStudentCount.HasValue)
+            return BadRequest("ExpectedStudentCount is only supported for departments.");
         var name = request.Name.Trim();
         var code = string.IsNullOrWhiteSpace(request.Code) ? name : request.Code.Trim();
         if (kind != "levels" && code.Length > 200) return BadRequest("Code must be at most 200 characters.");
@@ -150,6 +179,8 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
                 if (request.ParentId != department.FacultyId) return BadRequest("Moving a department is not supported.");
                 if (await db.Departments.AnyAsync(x => x.Id != id && x.InstitutionId == institutionId && x.Code == code, cancellationToken)) return Conflict("Code already exists.");
                 department.Name = name; department.Code = code; department.IsActive = request.IsActive;
+                if (request.ExpectedStudentCount.HasValue)
+                    department.ExpectedStudentCount = request.ExpectedStudentCount.Value;
                 break;
             case "programmes":
                 var programme = await db.Programmes.SingleOrDefaultAsync(x => x.Id == id && x.InstitutionId == institutionId, cancellationToken);

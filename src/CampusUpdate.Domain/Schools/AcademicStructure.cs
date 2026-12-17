@@ -76,6 +76,7 @@ public sealed class Department : Entity
 {
     public required string Name { get; set; }
     public required string Code { get; set; }
+    public int? ExpectedStudentCount { get; set; }
     public bool IsActive { get; set; } = true;
     public Guid InstitutionId { get; set; }
     public Institution Institution { get; set; } = null!;
