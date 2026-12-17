@@ -18,7 +18,6 @@ public sealed class AdminContentMonitoringController(
     IMediaStorage mediaStorage) : ControllerBase
 {
     [HttpGet]
-    [HttpGet("pending")]
     public async Task<ActionResult<AdminModerationContentPageResponse>> ListContent(
         [FromQuery] Guid? institutionId,
         [FromQuery] ContentType? type,
@@ -43,8 +42,6 @@ public sealed class AdminContentMonitoringController(
         }
 
         var query = db.ContentItems.AsNoTracking().AsQueryable();
-        if (HttpContext.Request.Path.Value?.EndsWith("/pending", StringComparison.OrdinalIgnoreCase) == true)
-            query = query.Where(x => x.Status == ContentStatus.PendingApproval);
         if (institutionId.HasValue)
             query = query.Where(x => x.Audiences.Any(a => a.InstitutionId == institutionId.Value));
         if (type.HasValue)

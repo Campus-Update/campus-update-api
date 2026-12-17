@@ -13,7 +13,4 @@ public static class UserRolePermissions
     public static bool CanManageCalendars(this UserRole role) =>
         role is UserRole.SuperAdmin or UserRole.LeadSchoolAdmin;
 
-    public static bool CanManageCalendars(this AppUser user) =>
-        user.Role.CanManageCalendars() ||
-        (user.Role.IsInstitutionAdministrator() && user.AdminPermissions.CanPublish);
 }

@@ -189,7 +189,6 @@ public sealed record AdminPermissionsRequest(
     bool CanCreate = true,
     bool CanEdit = true,
     bool CanPublish = false,
-    bool CanApprove = false,
     bool CanManage = false,
     bool CanPublishInstitutionWide = false,
     bool CanPublishUrgent = false,

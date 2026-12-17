@@ -72,6 +72,7 @@ public sealed class AdminPermissions
     public bool CanCreate { get; set; } = true;
     public bool CanEdit { get; set; } = true;
     public bool CanPublish { get; set; }
+    // Retained for existing database rows; approval is no longer exposed by the API.
     public bool CanApprove { get; set; }
     public bool CanManage { get; set; }
     public bool CanPublishInstitutionWide { get; set; }

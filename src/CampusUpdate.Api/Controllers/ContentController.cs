@@ -156,10 +156,12 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         if (item.Type == ContentType.Announcement && request.Urgency == UrgencyLevel.Urgent &&
             !CanPublishUrgent(user))
             return Forbid();
-        if (item.Status is ContentStatus.Published or ContentStatus.Archived) return Conflict(new ProblemDetails { Title = "Published content must be archived before editing." });
+        if (item.Status == ContentStatus.Archived) return Conflict(new ProblemDetails { Title = "Archived content cannot be edited." });
         var previousStatus = item.Status;
         if (request.Audiences is null || request.Audiences.Count == 0)
             return BadRequest(new ProblemDetails { Title = "At least one audience is required." });
+        if (HasDuplicateAudiences(request.Audiences))
+            return BadRequest(new ProblemDetails { Title = "Duplicate audiences are not allowed." });
         if (user.Role != UserRole.SuperAdmin && request.Audiences.Any(a => a.InstitutionId != user.InstitutionId)) return Forbid();
         if (request.Audiences.Any(a => !CanTarget(user, a))) return Forbid();
         foreach (var audience in request.Audiences)
@@ -178,7 +180,7 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         item.AdvertiserEmail = request.AdvertiserEmail?.Trim(); item.AdvertiserPhone = request.AdvertiserPhone?.Trim();
         item.CampaignStartsAt = request.CampaignStartsAt; item.CampaignEndsAt = request.CampaignEndsAt;
         ReplaceAudiences(item, request.Audiences);
-        if (item.Status == ContentStatus.Rejected)
+        if (item.Status is ContentStatus.Rejected or ContentStatus.PendingApproval)
             item.Status = ContentStatus.Draft;
         Audit("ContentUpdated", item.Id, request.Audiences.First().InstitutionId,
             new { targetType = "Content", actionTag = ContentActionTag(item.Type), item.Title, previousStatus, currentStatus = item.Status, audienceInstitutionIds = request.Audiences.Select(a => a.InstitutionId).Distinct().ToArray() });
@@ -197,24 +199,27 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         if (!user.Role.CanManageContent(item.Type)) return Forbid();
         if (item.Audiences.Any(a => !CanTarget(user, a))) return Forbid();
         if (user.Role != UserRole.SuperAdmin && item.Audiences.Any(a => a.InstitutionId != user.InstitutionId)) return Forbid();
+        if (request.Status == ContentStatus.Published && !CanPublish(user)) return Forbid();
+        if (request.Status == ContentStatus.Archived && !CanManage(user)) return Forbid();
         var allowed = request.Status switch
         {
-            ContentStatus.Published => CanPublish(user) &&
-                item.Status is ContentStatus.Draft or ContentStatus.PendingApproval,
-            ContentStatus.Archived => CanManage(user) && item.Status == ContentStatus.Published,
+            ContentStatus.Published => item.Status is ContentStatus.Draft or ContentStatus.PendingApproval or ContentStatus.Rejected or ContentStatus.Published,
+            ContentStatus.Archived => item.Status == ContentStatus.Published,
             _ => false
         };
         if (!allowed)
             return BadRequest(new ProblemDetails
             {
                 Title = "Invalid content status transition.",
-                Detail = $"Cannot change {item.Status} to {request.Status}. Admins can publish Draft content directly."
+                Detail = $"Cannot change {item.Status} to {request.Status}. Publish a Draft directly with Published."
             });
         if (request.Status == ContentStatus.Published && user.Role.IsInstitutionAdministrator() &&
             user.Role != UserRole.LeadSchoolAdmin && item.AuthorId != user.Id)
             return Forbid();
         if (request.Status == ContentStatus.Published && item.Urgency == UrgencyLevel.Urgent && !CanPublishUrgent(user))
             return Forbid();
+        if (request.Status == ContentStatus.Published && item.Status == ContentStatus.Published)
+            return Ok(await ToResponseAsync(item, cancellationToken));
         var previousStatus = item.Status;
         item.Status = request.Status; item.PublishedAt = request.Status == ContentStatus.Published ? DateTimeOffset.UtcNow : item.PublishedAt;
         Audit("ContentStatusChanged", item.Id, item.Audiences.First().InstitutionId,
@@ -261,6 +266,8 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
             return Forbid();
         if (request.Audiences is null || request.Audiences.Count == 0)
             return BadRequest(new ProblemDetails { Title = "At least one audience is required." });
+        if (HasDuplicateAudiences(request.Audiences))
+            return BadRequest(new ProblemDetails { Title = "Duplicate audiences are not allowed." });
         if (author.Role != UserRole.SuperAdmin && request.Audiences.Any(x => x.InstitutionId != author.InstitutionId))
             return Forbid();
         if (request.Audiences.Any(a => !CanTarget(author, a))) return Forbid();
@@ -508,6 +515,9 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
     private static ContentAudience ToAudience(AudienceRequest a) => new() { TargetAudience = a.TargetAudience, InstitutionId = a.InstitutionId, CollegeId = a.CollegeId, FacultyId = a.FacultyId, DepartmentId = a.DepartmentId, ProgrammeId = a.ProgrammeId, AcademicLevelId = a.AcademicLevelId };
     private static AudienceRequest ToAudienceResponse(ContentAudience a) => new(
         a.InstitutionId, a.FacultyId, a.DepartmentId, a.ProgrammeId, a.AcademicLevelId, a.TargetAudience, a.CollegeId);
+    private static bool HasDuplicateAudiences(IReadOnlyCollection<AudienceRequest> audiences) =>
+        audiences.GroupBy(a => new { a.InstitutionId, a.FacultyId, a.DepartmentId, a.ProgrammeId, a.AcademicLevelId })
+            .Any(group => group.Count() > 1);
     private void ReplaceAudiences(ContentItem item, IReadOnlyCollection<AudienceRequest> requested)
     {
         var unmatched = item.Audiences.ToList();
@@ -515,7 +525,6 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         {
             var existing = unmatched.FirstOrDefault(x =>
                 x.InstitutionId == audience.InstitutionId &&
-                x.CollegeId == audience.CollegeId &&
                 x.FacultyId == audience.FacultyId &&
                 x.DepartmentId == audience.DepartmentId &&
                 x.ProgrammeId == audience.ProgrammeId &&
@@ -526,6 +535,7 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
                 continue;
             }
 
+            existing.CollegeId = audience.CollegeId;
             existing.TargetAudience = audience.TargetAudience;
             unmatched.Remove(existing);
         }

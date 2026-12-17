@@ -8,15 +8,13 @@
 
 `POST /emergency-alerts` accepts `targetAudience` (`All`, `Students`, or `Staff`) and optional `collegeId`, `facultyId`, `departmentId`, `programmeId`, and `academicLevelId`. The API derives missing parent scope IDs, validates that each belongs to the sender's active institution, and computes recipients itself. `All` targets students and staff; omitted targeting preserves that behavior. Only LeadSchoolAdmin and SuperAdmin may call this endpoint.
 
-The content approval flow is retired. `GET /content/pending-approval` is removed, and Draft content publishes directly with `PATCH /content/{id}/status` and `{ "status": "Published" }`. `PendingApproval` remains a reserved historic content status value and cannot be requested as a new transition.
+Content and calendar approval flows are retired. `GET /content/pending-approval`, `GET /admin/content/pending`, `POST /calendar/{id}/submit`, and `POST /calendar/{id}/reject` are removed. Draft content publishes directly with `PATCH /content/{id}/status` and `{ "status": "Published" }`. Calendar Drafts publish directly with `POST /calendar/{id}/publish`. Historic pending or rejected records can also be published directly by an authorized administrator.
 
 CollegeAdmin is scoped to one active college, not to the whole institution. `POST /admin/administrators` requires `role: "CollegeAdmin"`, the institution ID, and `collegeId` from that institution's school structure. `facultyId` alone is not a valid CollegeAdmin assignment.
 
 All routes below are prefixed with `/api/v1` and require a bearer token unless stated otherwise. The OpenAPI documents at `/openapi/v1.json` and `/swagger/v1/swagger.json` use the response schemas returned by the API.
 
 ## Roles and scope
-
-`GET /admin/lead-administrators` lists LeadSchoolAdmin accounts for SuperAdmin. It returns the same paginated response as `GET /admin/users`, with optional `institutionId`, `isActive`, `search`, `page`, and `pageSize` query parameters.
 
 SuperAdmin can invite a scoped administrator for any active institution through `POST /admin/administrators` or `POST /admin/administrators/invite`. The request must include a valid scope ID for its role: `collegeId` for CollegeAdmin, `facultyId` for FacultyAdmin, or `departmentId` for DepartmentAdmin. SuperAdmin cannot change a sub-administrator's role or scope through `PATCH /admin/administrators/{id}`; that remains a LeadSchoolAdmin action.
 
@@ -30,7 +28,7 @@ Scoped admins may create, edit, publish, and manage content only when the corres
 
 ## Content and advertisements
 
-`POST /content` accepts JSON and creates a Draft. `POST /content/json` remains a compatibility alias. To create and upload an image in one request, `POST /content` also accepts `multipart/form-data` with an `image` file and `audiencesJson`; clients may instead upload after JSON creation with `POST /media/content/{contentId}`. Multipart requests are supported at runtime but the OpenAPI operation for `/content` documents the preferred JSON shape. `PUT /content/{id}` and `PATCH /content/{id}` accept the same complete update body; PATCH is a compatibility alias, not a partial-field update. `PATCH /content/{id}/status` with `{"status":"Published"}` publishes an authorized Draft directly.
+`POST /content` accepts JSON and creates a Draft. `POST /content/json` remains a compatibility alias. To create and upload an image in one request, `POST /content` also accepts `multipart/form-data` with an `image` file and `audiencesJson`; clients may instead upload after JSON creation with `POST /media/content/{contentId}`. Multipart requests are supported at runtime but the OpenAPI operation for `/content` documents the preferred JSON shape. `PUT /content/{id}` and `PATCH /content/{id}` accept the same complete update body; PATCH is a compatibility alias, not a partial-field update. Published content can be edited in place and stays Published; `PATCH /content/{id}/status` with `{"status":"Published"}` is idempotent. Scoped administrators still need `canPublish` to publish.
 
 For events, send either `eventStartsAt` or `startsAt`, and either `eventLocation` or `venue`; both names may be sent only when their values agree. Responses include both names. Advertisements use the existing content type `Advertisement`. Optional advertisement fields are `advertiserEmail`, `advertiserPhone`, `campaignStartsAt`, and `campaignEndsAt`; `targetUrl` remains required for advertisements. The server rejects an end date before the start date. Institution IDs are supplied through the validated `audiences` array rather than a separate advertisement field.
 
@@ -46,8 +44,4 @@ SuperAdmin uses `PUT /admin/schools/{id}` to update school name, slug, state, ac
 
 `DELETE /admin/users/{id}` soft-deletes a non-SuperAdmin account. It disables sign-in, revokes refresh tokens and active device registrations, hides the account from user and administrator lists, and preserves authored content, notifications, and audit history. SuperAdmins cannot delete their own account or another SuperAdmin.
 
-Calendar responses include `createdAt`, nullable `submittedAt`, and `publishedAt`. `submittedAt` is set when `POST /calendar/{id}/submit` moves a Draft into PendingApproval; it is null for an unsubmitted Draft. These fields are available to the approval UI without a separate lookup.
-
-SuperAdmin can submit a calendar for an institution through the same submit route.
-
-Administrators with calendar publishing permission can publish a Draft directly with `POST /calendar/{id}/publish`; the endpoint also accepts legacy PendingApproval calendars. Direct publishing does not require an image. Calendar creation and edits still save Drafts first. The submit/reject routes remain available for legacy approval flows, but new school-admin clients should publish Drafts directly.
+Only LeadSchoolAdmin and SuperAdmin can create, edit, publish, unpublish, or delete calendars. Calendar creation saves a Draft. `POST /calendar/{id}/publish` publishes it directly and makes it the institution's current official calendar. Calendar responses include `createdAt` and `publishedAt`; the approval submission field is no longer returned.
