@@ -21,6 +21,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     public Guid SchoolId { get; } = Guid.NewGuid();
     public Guid OtherSchoolId { get; } = Guid.NewGuid();
     public Guid ForeignFacultyId { get; } = Guid.NewGuid();
+    public Guid OwnCollegeId { get; } = Guid.NewGuid();
     public Guid OwnFacultyId { get; } = Guid.NewGuid();
     public Guid OwnDepartmentId { get; } = Guid.NewGuid();
     public Guid DraftId { get; } = Guid.NewGuid();
@@ -176,6 +177,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             LastName = role.ToString(),
             Role = role,
             InstitutionId = schoolId ?? SchoolId,
+            CollegeId = role == UserRole.CollegeAdmin ? OwnCollegeId : null,
             FacultyId = role is UserRole.FacultyAdmin or UserRole.DepartmentAdmin ? OwnFacultyId : null,
             DepartmentId = role == UserRole.DepartmentAdmin ? OwnDepartmentId : null,
             AdminPermissions = new AdminPermissions
