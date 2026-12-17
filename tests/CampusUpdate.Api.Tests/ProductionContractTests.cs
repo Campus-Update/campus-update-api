@@ -57,6 +57,63 @@ public sealed class ProductionContractTests : IDisposable
         Assert.Equal("Hall B", updated.EventLocation);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScopedAudienceCanBeUpdatedWithItsDerivedCollege(bool departmentScoped)
+    {
+        var college = new College { Name = "Computing College", Code = "COMP-COL", InstitutionId = _factory.SchoolId };
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            db.Colleges.Add(college);
+            var faculty = await db.Faculties.SingleAsync(x => x.Id == _factory.OwnFacultyId);
+            faculty.CollegeId = college.Id;
+            await db.SaveChangesAsync();
+        }
+
+        Login(UserRole.LeadSchoolAdmin);
+        var audience = new AudienceRequest(_factory.SchoolId, _factory.OwnFacultyId,
+            departmentScoped ? _factory.OwnDepartmentId : null, null, null);
+        if (departmentScoped) _factory.AddUser(UserRole.DepartmentAdmin);
+        var create = await _client.PostAsJsonAsync("/api/v1/content", new CreateContentRequest(
+            "Scoped news", "Details", null, ContentType.News, UrgencyLevel.Normal,
+            SourceType.Official, "School", null, null, null, null, null, null, [audience]));
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var draft = await create.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
+
+        var sameAudienceUpdate = new UpdateContentRequest("Updated scoped news", "Details", null,
+            UrgencyLevel.Normal, "School", null, null, null, null, null, null, [audience]);
+        Assert.Equal(HttpStatusCode.OK, (await _client.PutAsJsonAsync(
+            $"/api/v1/content/{draft!.Id}", sameAudienceUpdate)).StatusCode);
+
+        Login(UserRole.SuperAdmin);
+        var update = new UpdateContentRequest("Updated scoped news", "Details", null,
+            UrgencyLevel.Normal, "School", null, null, null, null, null, null,
+            [audience with { CollegeId = college.Id }]);
+        var edited = await _client.PatchAsJsonAsync($"/api/v1/content/{draft.Id}", update);
+        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+        var result = await edited.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
+        Assert.Equal(college.Id, Assert.Single(result!.Audiences).CollegeId);
+        Assert.Equal("Updated scoped news", result.Title);
+    }
+
+    [Fact]
+    public async Task PublishedContentCanBeEditedWithoutReopeningPublication()
+    {
+        Login(UserRole.LeadSchoolAdmin);
+        var update = new UpdateContentRequest("Revised news", "Revised body", null,
+            UrgencyLevel.Normal, "School", null, null, null, null, null, null,
+            [new AudienceRequest(_factory.SchoolId, null, null, null, null)]);
+        var edited = await _client.PatchAsJsonAsync($"/api/v1/content/{_factory.PublishedId}", update);
+        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+        var result = await edited.Content.ReadFromJsonAsync<ContentResponse>(JsonOptions);
+        Assert.Equal(ContentStatus.Published, result!.Status);
+        Assert.Equal("Revised news", result.Title);
+        Assert.Equal(HttpStatusCode.OK, (await _client.PatchAsJsonAsync(
+            $"/api/v1/content/{result.Id}/status", new ChangeContentStatusRequest(ContentStatus.Published))).StatusCode);
+    }
+
     [Fact]
     public async Task CollegeAdminCannotPublishOutsideAssignedCollege()
     {

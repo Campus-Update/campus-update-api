@@ -507,7 +507,7 @@ public sealed class AccessControlTests : IDisposable
     }
 
     [Fact]
-    public async Task SuperAdminCanListPendingContentWithFiltersAndPagination()
+    public async Task SuperAdminCanListContentWithFiltersAndPagination()
     {
         Login(UserRole.SuperAdmin);
         var (viewerId, _) = _factory.AddUser(UserRole.Student);
@@ -523,7 +523,7 @@ public sealed class AccessControlTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var response = await _client.GetAsync("/api/v1/admin/content/pending?page=1&pageSize=1");
+        var response = await _client.GetAsync("/api/v1/admin/content?status=PendingApproval&page=1&pageSize=1");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var firstPage = await response.Content.ReadFromJsonAsync<AdminModerationContentPageResponse>(JsonOptions);
         Assert.NotNull(firstPage);
@@ -533,7 +533,7 @@ public sealed class AccessControlTests : IDisposable
         Assert.Single(firstPage.Items);
         Assert.Equal(ContentStatus.PendingApproval, firstPage.Items.Single().Status);
 
-        var filteredResponse = await _client.GetAsync($"/api/v1/admin/content/pending?institutionId={_factory.SchoolId}&type=Event");
+        var filteredResponse = await _client.GetAsync($"/api/v1/admin/content?status=PendingApproval&institutionId={_factory.SchoolId}&type=Event");
         var filtered = await filteredResponse.Content.ReadFromJsonAsync<AdminModerationContentPageResponse>(JsonOptions);
         Assert.Equal(HttpStatusCode.OK, filteredResponse.StatusCode);
         Assert.NotNull(filtered);
@@ -545,7 +545,7 @@ public sealed class AccessControlTests : IDisposable
         Assert.Equal(1, eventItem.Views);
         Assert.Equal(1, eventItem.ReachCount);
 
-        var searchResponse = await _client.GetAsync($"/api/v1/admin/content/pending?institutionId={_factory.SchoolId}&search=Pending%20summary");
+        var searchResponse = await _client.GetAsync($"/api/v1/admin/content?status=PendingApproval&institutionId={_factory.SchoolId}&search=Pending%20summary");
         var search = await searchResponse.Content.ReadFromJsonAsync<AdminModerationContentPageResponse>(JsonOptions);
         Assert.Equal(HttpStatusCode.OK, searchResponse.StatusCode);
         Assert.Equal(_factory.PendingApprovalId, Assert.Single(search!.Items).Id);
@@ -554,11 +554,11 @@ public sealed class AccessControlTests : IDisposable
     [Theory]
     [InlineData(UserRole.Student)]
     [InlineData(UserRole.Staff)]
-    public async Task NonAdministratorsCannotListPendingContent(UserRole role)
+    public async Task NonAdministratorsCannotListManagedContent(UserRole role)
     {
         Login(role);
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await _client.GetAsync("/api/v1/admin/content/pending")).StatusCode);
+            (await _client.GetAsync("/api/v1/admin/content")).StatusCode);
     }
 
     [Fact]
@@ -575,7 +575,7 @@ public sealed class AccessControlTests : IDisposable
         Assert.Equal(HttpStatusCode.Forbidden,
             (await _client.GetAsync($"/api/v1/admin/content?institutionId={_factory.OtherSchoolId}")).StatusCode);
         var pending = await _client.GetFromJsonAsync<AdminModerationContentPageResponse>(
-            "/api/v1/admin/content/pending", JsonOptions);
+            "/api/v1/admin/content?status=PendingApproval", JsonOptions);
         Assert.NotNull(pending);
         Assert.All(pending.Items, item => Assert.Equal(ContentStatus.PendingApproval, item.Status));
         Assert.DoesNotContain(pending.Items, item => item.Id == _factory.ForeignPendingApprovalId);
@@ -606,8 +606,6 @@ public sealed class AccessControlTests : IDisposable
         Assert.NotNull(created);
         Assert.Equal(string.Empty, created.ImageUrl);
 
-        Assert.Equal(HttpStatusCode.OK,
-            (await _client.PostAsync($"/api/v1/calendar/{created.Id}/submit", null)).StatusCode);
         var publishedResponse = await _client.PostAsync($"/api/v1/calendar/{created.Id}/publish", null);
         Assert.Equal(HttpStatusCode.OK, publishedResponse.StatusCode);
         var published = await publishedResponse.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
@@ -1363,7 +1361,7 @@ public sealed class AccessControlTests : IDisposable
     }
 
     [Fact]
-    public async Task LeadSchoolAdminCanSubmitCalendarDraftForLeadApproval()
+    public async Task LeadSchoolAdminCanPublishCalendarDraftDirectly()
     {
         Login(UserRole.LeadSchoolAdmin);
         var draftRequest = new CreateAcademicCalendarRequest(_factory.SchoolId, "2026/2027 Draft", "2026/2027",
@@ -1375,7 +1373,6 @@ public sealed class AccessControlTests : IDisposable
         Assert.Equal("Draft", draft.Status);
         Assert.False(draft.IsOfficial);
         Assert.NotNull(draft.CreatedAt);
-        Assert.Null(draft.SubmittedAt);
 
         var draftsResponse = await _client.GetAsync("/api/v1/calendar/manage?status=Draft");
         Assert.Equal(HttpStatusCode.OK, draftsResponse.StatusCode);
@@ -1384,17 +1381,6 @@ public sealed class AccessControlTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/api/v1/calendar/current")).StatusCode);
 
         var publishResponse = await _client.PostAsync($"/api/v1/calendar/{draft.Id}/publish", null);
-        Assert.Equal(HttpStatusCode.Conflict, publishResponse.StatusCode);
-
-        var submitResponse = await _client.PostAsync($"/api/v1/calendar/{draft.Id}/submit", null);
-        Assert.Equal(HttpStatusCode.OK, submitResponse.StatusCode);
-        var submitted = await submitResponse.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
-        Assert.Equal("PendingApproval", submitted!.Status);
-        Assert.NotNull(submitted.SubmittedAt);
-        Assert.True(submitted.SubmittedAt >= draft.CreatedAt);
-
-        Login(UserRole.LeadSchoolAdmin);
-        publishResponse = await _client.PostAsync($"/api/v1/calendar/{draft.Id}/publish", null);
         Assert.Equal(HttpStatusCode.OK, publishResponse.StatusCode);
         var published = await publishResponse.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
         Assert.Equal("Published", published!.Status);
@@ -1409,7 +1395,7 @@ public sealed class AccessControlTests : IDisposable
     }
 
     [Fact]
-    public async Task CalendarUploadCompressesImageAndRemainsDraftUntilApproved()
+    public async Task CalendarUploadCompressesImageAndRemainsDraftUntilPublished()
     {
         Login(UserRole.LeadSchoolAdmin);
         using var image = new ImageMagick.MagickImage(ImageMagick.MagickColors.White, 100, 100);
@@ -1435,8 +1421,6 @@ public sealed class AccessControlTests : IDisposable
             Assert.Equal(ImageMagick.MagickFormat.WebP, compressed.Format);
         }
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/api/v1/calendar/current")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await _client.PostAsync($"/api/v1/calendar/{draft.Id}/submit", null)).StatusCode);
-        Login(UserRole.LeadSchoolAdmin);
         Assert.Equal(HttpStatusCode.OK, (await _client.PostAsync($"/api/v1/calendar/{draft.Id}/publish", null)).StatusCode);
         Login(UserRole.Student);
         var calendar = await _client.GetFromJsonAsync<AcademicCalendarResponse>("/api/v1/calendar/current");
@@ -1466,10 +1450,7 @@ public sealed class AccessControlTests : IDisposable
 
         Login(UserRole.LeadSchoolAdmin);
         Assert.Equal(HttpStatusCode.OK,
-            (await _client.PostAsync($"/api/v1/calendar/{publishedCalendar!.Id}/submit", null)).StatusCode);
-        Login(UserRole.LeadSchoolAdmin);
-        Assert.Equal(HttpStatusCode.OK,
-            (await _client.PostAsync($"/api/v1/calendar/{publishedCalendar.Id}/publish", null)).StatusCode);
+            (await _client.PostAsync($"/api/v1/calendar/{publishedCalendar!.Id}/publish", null)).StatusCode);
 
         Login(UserRole.LeadSchoolAdmin);
         using var image = new ImageMagick.MagickImage(ImageMagick.MagickColors.CornflowerBlue, 64, 64);

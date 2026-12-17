@@ -125,7 +125,7 @@ public sealed class AdministratorWorkflowTests : IDisposable
             new CreateInstitutionAdministratorRequest(
                 "faculty-admin@example.test", "long-test-password", "Faculty", "Editor",
                 _factory.SchoolId, UserRole.FacultyAdmin, _factory.OwnFacultyId,
-                Permissions: new AdminPermissionsRequest(true, false, true, false, true, false, false, false)));
+                Permissions: new AdminPermissionsRequest(true, false, true, true, false, false, false)));
 
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var created = await create.Content.ReadFromJsonAsync<InstitutionAdministratorResponse>(JsonOptions);
@@ -379,7 +379,7 @@ public sealed class AdministratorWorkflowTests : IDisposable
     }
 
     [Fact]
-    public async Task LeadSchoolAdminMustSubmitCalendarDraftBeforePublishing()
+    public async Task LeadSchoolAdminCanPublishCalendarDraftDirectly()
     {
         Login(UserRole.LeadSchoolAdmin);
         var create = await _client.PostAsJsonAsync("/api/v1/calendar/json",
@@ -390,15 +390,6 @@ public sealed class AdministratorWorkflowTests : IDisposable
         var calendar = await create.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
         Assert.NotNull(calendar);
 
-        Assert.Equal(HttpStatusCode.Conflict,
-            (await _client.PostAsync($"/api/v1/calendar/{calendar.Id}/publish", null)).StatusCode);
-        var submit = await _client.PostAsync($"/api/v1/calendar/{calendar.Id}/submit", null);
-        Assert.Equal(HttpStatusCode.OK, submit.StatusCode);
-
-        Login(UserRole.LeadSchoolAdmin);
-        var pending = await _client.GetFromJsonAsync<AcademicCalendarResponse[]>(
-            "/api/v1/calendar/manage?status=PendingApproval", JsonOptions);
-        Assert.Contains(pending!, item => item.Id == calendar.Id);
         var publish = await _client.PostAsync($"/api/v1/calendar/{calendar.Id}/publish", null);
         Assert.Equal(HttpStatusCode.OK, publish.StatusCode);
         var published = await publish.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
@@ -420,8 +411,29 @@ public sealed class AdministratorWorkflowTests : IDisposable
             (await _client.DeleteAsync($"/api/v1/calendar/{calendar.Id}")).StatusCode);
     }
 
+    [Theory]
+    [InlineData(UserRole.CollegeAdmin)]
+    [InlineData(UserRole.FacultyAdmin)]
+    [InlineData(UserRole.DepartmentAdmin)]
+    public async Task ScopedAdministratorsCannotCreateOrPublishCalendars(UserRole role)
+    {
+        Login(UserRole.LeadSchoolAdmin);
+        var create = await _client.PostAsJsonAsync("/api/v1/calendar/json",
+            new CreateAcademicCalendarRequest(_factory.SchoolId, "Calendar draft", "2026/2027",
+                "https://example.test/calendar.png", DateTimeOffset.UtcNow));
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var draft = await create.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
+
+        Login(role);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _client.PostAsJsonAsync("/api/v1/calendar/json",
+            new CreateAcademicCalendarRequest(_factory.SchoolId, "Another draft", "2026/2027",
+                "https://example.test/calendar.png", DateTimeOffset.UtcNow))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await _client.PostAsync($"/api/v1/calendar/{draft!.Id}/publish", null)).StatusCode);
+    }
+
     [Fact]
-    public async Task RejectedCalendarCanBeRevisedAndResubmitted()
+    public async Task CalendarDraftCanBeRevisedAndPublished()
     {
         Login(UserRole.LeadSchoolAdmin);
         var create = await _client.PostAsJsonAsync("/api/v1/calendar/json",
@@ -430,16 +442,8 @@ public sealed class AdministratorWorkflowTests : IDisposable
                 DateTimeOffset.UtcNow, false, "Draft"));
         var calendar = await create.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        Assert.NotNull(calendar);
 
-        Assert.Equal(HttpStatusCode.OK,
-            (await _client.PostAsync($"/api/v1/calendar/{calendar!.Id}/submit", null)).StatusCode);
-        Login(UserRole.LeadSchoolAdmin);
-        Assert.Equal(HttpStatusCode.OK,
-            (await _client.PostAsJsonAsync(
-                $"/api/v1/calendar/{calendar.Id}/reject",
-                new RejectAcademicCalendarRequest("Revise the exam schedule."))).StatusCode);
-
-        Login(UserRole.LeadSchoolAdmin);
         var revised = await _client.PutAsJsonAsync($"/api/v1/calendar/{calendar.Id}",
             new CreateAcademicCalendarRequest(
                 _factory.SchoolId, "Revised calendar", "2026/2027", "https://example.test/calendar-v2.png",
@@ -448,7 +452,7 @@ public sealed class AdministratorWorkflowTests : IDisposable
         var revisedCalendar = await revised.Content.ReadFromJsonAsync<AcademicCalendarResponse>(JsonOptions);
         Assert.Equal("Draft", revisedCalendar!.Status);
         Assert.Equal(HttpStatusCode.OK,
-            (await _client.PostAsync($"/api/v1/calendar/{calendar.Id}/submit", null)).StatusCode);
+            (await _client.PostAsync($"/api/v1/calendar/{calendar.Id}/publish", null)).StatusCode);
     }
 
     [Fact]

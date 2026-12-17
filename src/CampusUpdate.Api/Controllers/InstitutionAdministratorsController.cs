@@ -49,7 +49,7 @@ public sealed class InstitutionAdministratorsController(
                 x.Id, x.Email, x.FirstName, x.LastName, x.Role, x.InstitutionId, x.IsActive,
                 x.FacultyId, x.DepartmentId, new AdminPermissionsRequest(
                     x.AdminPermissions.CanCreate, x.AdminPermissions.CanEdit, x.AdminPermissions.CanPublish,
-                    x.AdminPermissions.CanApprove, x.AdminPermissions.CanManage,
+                    x.AdminPermissions.CanManage,
                     x.AdminPermissions.CanPublishInstitutionWide, x.AdminPermissions.CanPublishUrgent,
                     x.AdminPermissions.CanBroadcastEmergency), x.ProgrammeId, x.AcademicLevelId, x.CollegeId,
                     x.CreatedAt,
@@ -263,7 +263,7 @@ public sealed class InstitutionAdministratorsController(
         new(user.Id, user.Email, user.FirstName, user.LastName, user.Role, user.InstitutionId,
             user.IsActive, user.FacultyId, user.DepartmentId,
             new AdminPermissionsRequest(user.AdminPermissions.CanCreate, user.AdminPermissions.CanEdit,
-                user.AdminPermissions.CanPublish, user.AdminPermissions.CanApprove,
+                user.AdminPermissions.CanPublish,
                 user.AdminPermissions.CanManage, user.AdminPermissions.CanPublishInstitutionWide,
                 user.AdminPermissions.CanPublishUrgent, user.AdminPermissions.CanBroadcastEmergency),
             user.ProgrammeId, user.AcademicLevelId, user.CollegeId, user.CreatedAt);
@@ -317,7 +317,6 @@ public sealed class InstitutionAdministratorsController(
         CanCreate = request?.CanCreate ?? true,
         CanEdit = request?.CanEdit ?? true,
         CanPublish = request?.CanPublish ?? false,
-        CanApprove = request?.CanApprove ?? false,
         CanManage = request?.CanManage ?? false,
         CanPublishInstitutionWide = request?.CanPublishInstitutionWide ?? false,
         CanPublishUrgent = request?.CanPublishUrgent ?? false,

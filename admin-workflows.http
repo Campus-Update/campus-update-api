@@ -2,8 +2,8 @@
 @leadToken = replace-with-lead-school-admin-token
 @superAdminToken = replace-with-super-admin-token
 @newsAdminToken = replace-with-news-admin-token
-@calendarAdminToken = replace-with-calendar-admin-token
 @institutionId = 00000000-0000-0000-0000-000000000001
+@facultyId = 00000000-0000-0000-0000-000000000005
 @administratorId = 00000000-0000-0000-0000-000000000002
 @contentId = 00000000-0000-0000-0000-000000000003
 @calendarId = 00000000-0000-0000-0000-000000000004
@@ -16,7 +16,7 @@ Authorization: Bearer {{leadToken}}
 GET {{baseUrl}}/admin/administrators/{{administratorId}}
 Authorization: Bearer {{leadToken}}
 
-### Create a NewsAdmin or CalendarAdmin
+### Create a FacultyAdmin
 POST {{baseUrl}}/admin/administrators
 Authorization: Bearer {{leadToken}}
 Content-Type: application/json
@@ -27,7 +27,9 @@ Content-Type: application/json
   "firstName": "Campus",
   "lastName": "Editor",
   "institutionId": "{{institutionId}}",
-  "role": "NewsAdmin"
+  "role": "FacultyAdmin",
+  "facultyId": "{{facultyId}}",
+  "permissions": { "canCreate": true, "canEdit": true, "canPublish": true }
 }
 
 ### Change a delegated admin role or activation
@@ -36,7 +38,7 @@ Authorization: Bearer {{leadToken}}
 Content-Type: application/json
 
 {
-  "role": "CalendarAdmin",
+  "role": "FacultyAdmin",
   "isActive": true
 }
 
@@ -62,7 +64,7 @@ Content-Type: application/json
   "audiences": [
     {
       "institutionId": "{{institutionId}}",
-      "facultyId": null,
+      "facultyId": "{{facultyId}}",
       "departmentId": null,
       "programmeId": null,
       "academicLevelId": null,
@@ -71,40 +73,22 @@ Content-Type: application/json
   ]
 }
 
-### List content awaiting LeadSchoolAdmin review
-GET {{baseUrl}}/content/pending-approval?institutionId={{institutionId}}
+### Monitor content
+GET {{baseUrl}}/admin/content?institutionId={{institutionId}}
 Authorization: Bearer {{leadToken}}
 
-### Submit an existing content draft
+### Publish an existing content draft
 PATCH {{baseUrl}}/content/{{contentId}}/status
 Authorization: Bearer {{newsAdminToken}}
-Content-Type: application/json
-
-{
-  "status": "PendingApproval"
-}
-
-### Approve pending content
-PATCH {{baseUrl}}/content/{{contentId}}/status
-Authorization: Bearer {{leadToken}}
 Content-Type: application/json
 
 {
   "status": "Published"
 }
 
-### Reject pending content
-PATCH {{baseUrl}}/content/{{contentId}}/status
+### Create a calendar draft as LeadSchoolAdmin
+POST {{baseUrl}}/calendar/json
 Authorization: Bearer {{leadToken}}
-Content-Type: application/json
-
-{
-  "status": "Rejected"
-}
-
-### Create a calendar draft as CalendarAdmin
-POST {{baseUrl}}/calendar
-Authorization: Bearer {{calendarAdminToken}}
 Content-Type: application/json
 
 {
@@ -117,22 +101,9 @@ Content-Type: application/json
   "status": "Draft"
 }
 
-### Submit a calendar draft for approval
-POST {{baseUrl}}/calendar/{{calendarId}}/submit
-Authorization: Bearer {{calendarAdminToken}}
-
-### Approve and publish a pending calendar
+### Publish a calendar draft directly
 POST {{baseUrl}}/calendar/{{calendarId}}/publish
 Authorization: Bearer {{leadToken}}
-
-### Reject a pending calendar
-POST {{baseUrl}}/calendar/{{calendarId}}/reject
-Authorization: Bearer {{leadToken}}
-Content-Type: application/json
-
-{
-  "reason": "Please update the exam period before resubmitting."
-}
 
 ### Publish an institution-wide emergency alert
 POST {{baseUrl}}/emergency-alerts
