@@ -28,6 +28,27 @@ public sealed class SchoolStructureDeletionTests : IDisposable
     public async Task CreateStructureUsesFullNameWhenCodeIsOmittedAndPreservesExplicitCode()
     {
         var basePath = $"/api/v1/admin/schools/{_factory.SchoolId}/structure";
+        var firstCollege = await _client.PostAsJsonAsync($"{basePath}/colleges", new
+        {
+            name = "College of Science",
+            code = "SCI"
+        });
+        Assert.Equal(HttpStatusCode.Created, firstCollege.StatusCode);
+        var secondCollege = await _client.PostAsJsonAsync($"{basePath}/colleges", new
+        {
+            name = "College of Arts",
+            code = "ART",
+            isActive = false
+        });
+        Assert.Equal(HttpStatusCode.Created, secondCollege.StatusCode);
+        var collegeCount = await _client.GetFromJsonAsync<CollegeCountResponse>(
+            $"{basePath}/colleges/count");
+        Assert.Equal(new CollegeCountResponse(_factory.SchoolId, 2), collegeCount);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _client.PostAsJsonAsync($"{basePath}/colleges",
+            new { name = "Invalid estimate", expectedStudentCount = 100 })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await _client.GetAsync($"/api/v1/admin/schools/{Guid.NewGuid()}/structure/colleges/count")).StatusCode);
+
         var collegeResponse = await _client.PostAsJsonAsync($"{basePath}/colleges", new
         {
             name = "College of Science, Engineering and Technology"
@@ -50,11 +71,38 @@ public sealed class SchoolStructureDeletionTests : IDisposable
         {
             name = "Computer Science",
             code = "CSC",
-            parentId = faculty.Id
+            parentId = faculty.Id,
+            expectedStudentCount = 250
         });
         Assert.Equal(HttpStatusCode.Created, departmentResponse.StatusCode);
         var department = await departmentResponse.Content.ReadFromJsonAsync<StructureCreated>();
         Assert.Equal("CSC", department!.Code);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            Assert.Equal(250, await db.Departments.Where(x => x.Id == department.Id)
+                .Select(x => x.ExpectedStudentCount).SingleAsync());
+        }
+
+        var updateDepartment = await _client.PutAsJsonAsync($"{basePath}/departments/{department.Id}",
+            new { name = "Computer Science and IT", code = "CSC", parentId = faculty.Id });
+        Assert.Equal(HttpStatusCode.OK, updateDepartment.StatusCode);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            Assert.Equal(250, await db.Departments.Where(x => x.Id == department.Id)
+                .Select(x => x.ExpectedStudentCount).SingleAsync());
+        }
+
+        updateDepartment = await _client.PutAsJsonAsync($"{basePath}/departments/{department.Id}",
+            new { name = "Computer Science", code = "CSC", parentId = faculty.Id, expectedStudentCount = 300 });
+        Assert.Equal(HttpStatusCode.OK, updateDepartment.StatusCode);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CampusUpdateDbContext>();
+            Assert.Equal(300, await db.Departments.Where(x => x.Id == department.Id)
+                .Select(x => x.ExpectedStudentCount).SingleAsync());
+        }
 
         var programmeResponse = await _client.PostAsJsonAsync($"{basePath}/programmes", new
         {

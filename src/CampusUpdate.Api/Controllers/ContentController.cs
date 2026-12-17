@@ -239,7 +239,9 @@ public sealed class ContentController(CampusUpdateDbContext db, NotificationDisp
         var item = await db.ContentItems.Include(x => x.Audiences).SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (item is null) return NotFound();
         if (!user.Role.CanManageContent(item.Type)) return Forbid();
-        if (!CanManage(user) || item.Audiences.Any(a => !CanTarget(user, a))) return Forbid();
+        var canDeleteOwnContent = (user.Role is UserRole.CollegeAdmin or UserRole.FacultyAdmin or UserRole.DepartmentAdmin) &&
+                                  item.AuthorId == user.Id;
+        if ((!CanManage(user) && !canDeleteOwnContent) || item.Audiences.Any(a => !CanTarget(user, a))) return Forbid();
         if (user.Role != UserRole.SuperAdmin && item.Audiences.Any(a => a.InstitutionId != user.InstitutionId)) return Forbid();
         var institutionId = item.Audiences.First().InstitutionId;
         item.Status = ContentStatus.Archived;

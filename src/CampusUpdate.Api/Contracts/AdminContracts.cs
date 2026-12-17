@@ -116,6 +116,7 @@ public sealed record InstitutionStatsResponse(
     int PendingVerificationInstitutions,
     int StudentsReached);
 
+/// <summary>Registration totals and expected student coverage for one department.</summary>
 public sealed record DepartmentRegistrationStatsResponse(
     Guid InstitutionId,
     string InstitutionName,
@@ -125,7 +126,9 @@ public sealed record DepartmentRegistrationStatsResponse(
     string DepartmentName,
     int StudentRegistrations,
     int StaffRegistrations,
-    int TotalRegistrations);
+    int TotalRegistrations,
+    int? ExpectedStudentCount,
+    decimal? CoveragePercentage);
 
 public sealed record WeeklyActiveStudentsResponse(
     Guid InstitutionId,
@@ -257,6 +260,27 @@ public sealed record AdminUserPageResponse(
     int PageSize,
     int TotalCount,
     IReadOnlyCollection<AdminUserListItemResponse> Items);
+
+/// <summary>A user visible to an administrator in their institution.</summary>
+public sealed record InstitutionUserListItemResponse(
+    Guid Id,
+    string Email,
+    string FirstName,
+    string LastName,
+    UserRole Role,
+    Guid InstitutionId,
+    Guid? CollegeId,
+    Guid? FacultyId,
+    Guid? DepartmentId,
+    bool IsActive,
+    DateTimeOffset CreatedAt);
+
+/// <summary>A paginated list of users in an institution.</summary>
+public sealed record InstitutionUserPageResponse(
+    int Page,
+    int PageSize,
+    int TotalCount,
+    IReadOnlyCollection<InstitutionUserListItemResponse> Items);
 
 public sealed record AdminAuditLogResponse(
     Guid Id,

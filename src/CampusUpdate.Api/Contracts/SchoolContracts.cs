@@ -25,6 +25,8 @@ public sealed record FacultyResponse(Guid Id, string Name, string Code, IReadOnl
     public Guid? CollegeId { get; init; }
 }
 public sealed record CollegeResponse(Guid Id, string Name, string Code, bool IsActive);
+/// <summary>Returns the number of colleges configured for an institution.</summary>
+public sealed record CollegeCountResponse(Guid InstitutionId, int CollegeCount);
 public sealed record InstitutionResponse(Guid Id, string Name, string Slug, string? Acronym, string? LogoUrl, IReadOnlyCollection<FacultyResponse> Faculties)
 {
     public IReadOnlyCollection<AcademicLevelResponse> Levels { get; init; } = [];

@@ -975,6 +975,7 @@ public sealed class AccessControlTests : IDisposable
                 Code = "CSC",
                 InstitutionId = _factory.SchoolId,
                 FacultyId = faculty.Id,
+                ExpectedStudentCount = 4,
                 Programmes = [new CampusUpdate.Domain.Schools.Programme
                 {
                     Name = "BSc Computer Science",
@@ -983,6 +984,14 @@ public sealed class AccessControlTests : IDisposable
                 }]
             };
             db.Departments.Add(seededDepartment);
+            db.Departments.Add(new CampusUpdate.Domain.Schools.Department
+            {
+                Name = "Electrical Engineering",
+                Code = "EE",
+                InstitutionId = _factory.SchoolId,
+                FacultyId = faculty.Id,
+                ExpectedStudentCount = 0
+            });
             var registeredStudent = await db.Users.SingleAsync(x => x.Id == studentId);
             registeredStudent.DepartmentId = seededDepartment.Id;
             var registeredStaff = new AppUser
@@ -997,6 +1006,18 @@ public sealed class AccessControlTests : IDisposable
                 FeedPreference = new FeedPreference()
             };
             db.Users.Add(registeredStaff);
+            db.Users.Add(new AppUser
+            {
+                Email = "deleted-student@example.test",
+                PasswordHash = "unused",
+                FirstName = "Deleted",
+                LastName = "Student",
+                Role = UserRole.Student,
+                InstitutionId = _factory.SchoolId,
+                DepartmentId = seededDepartment.Id,
+                IsDeleted = true,
+                FeedPreference = new FeedPreference()
+            });
             db.UserActivities.AddRange(
                 new CampusUpdate.Domain.Notifications.UserActivity
                 {
@@ -1043,10 +1064,16 @@ public sealed class AccessControlTests : IDisposable
             (await _client.GetAsync("/api/v1/institution/stats/registrations-by-department")).StatusCode);
         var departmentStats = await _client.GetFromJsonAsync<DepartmentRegistrationStatsResponse[]>(
             $"/api/v1/institution/stats/registrations-by-department?institutionId={_factory.SchoolId}", JsonOptions);
-        var departmentStat = Assert.Single(departmentStats!);
+        var departmentStat = Assert.Single(departmentStats!, x => x.DepartmentId == departmentId);
         Assert.Equal(1, departmentStat.StudentRegistrations);
         Assert.Equal(1, departmentStat.StaffRegistrations);
         Assert.Equal(2, departmentStat.TotalRegistrations);
+        Assert.Equal(4, departmentStat.ExpectedStudentCount);
+        Assert.Equal(25m, departmentStat.CoveragePercentage);
+        var zeroEstimateDepartment = Assert.Single(departmentStats!, x => x.DepartmentName == "Electrical Engineering");
+        Assert.Equal(0, zeroEstimateDepartment.StudentRegistrations);
+        Assert.Equal(0, zeroEstimateDepartment.ExpectedStudentCount);
+        Assert.Null(zeroEstimateDepartment.CoveragePercentage);
         Assert.Equal(HttpStatusCode.BadRequest,
             (await _client.GetAsync("/api/v1/institution/stats/weekly-active-students")).StatusCode);
         var weeklyStats = await _client.GetFromJsonAsync<WeeklyActiveStudentsResponse>(
@@ -1064,7 +1091,8 @@ public sealed class AccessControlTests : IDisposable
 
         var departments = await _client.GetFromJsonAsync<DepartmentAdminResponse[]>(
             $"/api/v1/departments?institutionId={_factory.SchoolId}", JsonOptions);
-        var department = Assert.Single(departments!);
+        Assert.Equal(2, departments!.Length);
+        var department = Assert.Single(departments, x => x.Id == departmentId);
         Assert.Equal(departmentId, department.Id);
         Assert.Equal("Computer Science", department.Name);
         Assert.Equal("School A", department.InstitutionName);
@@ -1099,7 +1127,7 @@ public sealed class AccessControlTests : IDisposable
         Assert.Equal(1, schoolAdminStats.StudentsReached);
         var scopedDepartmentStats = await _client.GetFromJsonAsync<DepartmentRegistrationStatsResponse[]>(
             "/api/v1/institution/stats/registrations-by-department", JsonOptions);
-        Assert.Single(scopedDepartmentStats!);
+        Assert.Equal(2, scopedDepartmentStats!.Length);
         Assert.Equal(HttpStatusCode.Forbidden,
             (await _client.GetAsync($"/api/v1/institution/stats/registrations-by-department?institutionId={_factory.OtherSchoolId}")).StatusCode);
         var scopedWeeklyStats = await _client.GetFromJsonAsync<WeeklyActiveStudentsResponse>(

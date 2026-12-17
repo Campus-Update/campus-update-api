@@ -67,10 +67,19 @@ public sealed class InstitutionStatsController(CampusUpdateDbContext db) : Contr
                 department.Faculty != null ? department.Faculty.Name : null,
                 department.Id,
                 department.Name,
-                db.Users.Count(user => user.DepartmentId == department.Id && user.Role == UserRole.Student),
-                db.Users.Count(user => user.DepartmentId == department.Id && user.Role == UserRole.Staff),
-                db.Users.Count(user => user.DepartmentId == department.Id &&
-                    (user.Role == UserRole.Student || user.Role == UserRole.Staff))))
+                db.Users.Count(user => user.InstitutionId == department.InstitutionId &&
+                    user.DepartmentId == department.Id && !user.IsDeleted && user.Role == UserRole.Student),
+                db.Users.Count(user => user.InstitutionId == department.InstitutionId &&
+                    user.DepartmentId == department.Id && !user.IsDeleted && user.Role == UserRole.Staff),
+                db.Users.Count(user => user.InstitutionId == department.InstitutionId &&
+                    user.DepartmentId == department.Id && !user.IsDeleted &&
+                    (user.Role == UserRole.Student || user.Role == UserRole.Staff)),
+                department.ExpectedStudentCount,
+                department.ExpectedStudentCount.HasValue && department.ExpectedStudentCount.Value > 0
+                    ? (decimal?)db.Users.Count(user => user.InstitutionId == department.InstitutionId &&
+                        user.DepartmentId == department.Id && !user.IsDeleted && user.Role == UserRole.Student) /
+                        department.ExpectedStudentCount.Value * 100
+                    : null))
             .ToListAsync(cancellationToken);
 
         return Ok(result);
