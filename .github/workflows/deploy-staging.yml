@@ -12,9 +12,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  migrate_database:
+    name: Migrate staging database
+    uses: ./.github/workflows/database-migrations.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      target_environment: staging
+    secrets: inherit
+
   deploy:
     name: Build and deploy staging
     runs-on: ubuntu-latest
+    needs: migrate_database
     permissions:
       contents: read
       id-token: write

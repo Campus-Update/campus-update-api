@@ -141,8 +141,18 @@ public sealed class SchoolStructureController(CampusUpdateDbContext db) : Contro
 
         await db.SaveChangesAsync(cancellationToken);
         return Created($"/api/v1/admin/schools/{institutionId}/structure/{kind}/{id}",
-            new { id, institutionId, kind, name, code, request.ParentId, request.SortOrder, request.IsActive,
-                request.ExpectedStudentCount });
+            new
+            {
+                id,
+                institutionId,
+                kind,
+                name,
+                code,
+                request.ParentId,
+                request.SortOrder,
+                request.IsActive,
+                request.ExpectedStudentCount
+            });
     }
 
     [HttpPut("{kind}/{id:guid}")]

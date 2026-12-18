@@ -1,0 +1,124 @@
+name: Apply database migrations
+
+on:
+  workflow_call:
+    inputs:
+      target_environment:
+        description: Deployment environment whose database should be migrated
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: Deployment environment whose database should be migrated
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: database-migrations-${{ inputs.target_environment }}
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: Apply pending EF Core migrations
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target_environment }}
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
+      CLOUDRUN_PRODUCTION_ENV: ${{ secrets.CLOUDRUN_PRODUCTION_ENV }}
+      STAGING_DATABASE_CONNECTION_STRING: ${{ secrets.STAGING_DATABASE_CONNECTION_STRING }}
+    steps:
+      - name: Check out the selected deployment branch
+        uses: actions/checkout@v5
+
+      - name: Verify the selected environment matches the branch
+        run: |
+          case "$TARGET_ENVIRONMENT:$GITHUB_REF_NAME" in
+            staging:develop|production:main) ;;
+            *)
+              echo "Staging migrations must run from develop; production migrations must run from main." >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Authenticate to Google Cloud for staging configuration
+        if: inputs.target_environment == 'staging'
+        uses: google-github-actions/auth@v2
+        with:
+          project_id: campus-update-514514
+          workload_identity_provider: projects/182508374043/locations/global/workloadIdentityPools/github-staging-pool/providers/github-actions
+          service_account: github-staging-deployer@campus-update-514514.iam.gserviceaccount.com
+
+      - name: Set up Google Cloud CLI
+        if: inputs.target_environment == 'staging'
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: campus-update-514514
+
+      - name: Read staging Cloud Run configuration
+        if: inputs.target_environment == 'staging'
+        run: |
+          gcloud run services describe campus-update-api-staging \
+            --region us-east1 --project campus-update-514514 --format=json > "$RUNNER_TEMP/staging-service.json"
+
+      - name: Configure the environment-specific database connection
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          target = os.environ["TARGET_ENVIRONMENT"]
+          if target == "production":
+              values = {}
+              for line in os.environ.get("CLOUDRUN_PRODUCTION_ENV", "").splitlines():
+                  if not line or line.lstrip().startswith("#"):
+                      continue
+                  name, separator, value = line.partition("=")
+                  if separator and name:
+                      values[name] = value
+              connection = values.get("ConnectionStrings__Postgres", "")
+              if "ep-broad-boat-" not in connection:
+                  raise SystemExit("Production migrations require the separate production Neon database.")
+          elif target == "staging":
+              connection = os.environ.get("STAGING_DATABASE_CONNECTION_STRING", "")
+              if not connection:
+                  import json
+                  service = json.loads((Path(os.environ["RUNNER_TEMP"]) / "staging-service.json").read_text())
+                  containers = service.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
+                  variables = [item for container in containers for item in container.get("env", [])]
+                  entry = next((item for item in variables if item.get("name") == "ConnectionStrings__Postgres"), {})
+                  connection = entry.get("value", "")
+              if not connection:
+                  raise SystemExit("Set STAGING_DATABASE_CONNECTION_STRING when the Cloud Run connection is stored as a secret reference.")
+          else:
+              raise SystemExit("Unsupported database migration environment.")
+
+          if not connection or "\n" in connection or "\r" in connection:
+              raise SystemExit(f"The {target} database connection secret is missing or invalid.")
+
+          print(f"::add-mask::{connection}")
+          with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as environment:
+              environment.write(f"ConnectionStrings__Postgres={connection}\n")
+          PY
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore tools and project dependencies
+        run: |
+          dotnet tool restore
+          dotnet restore src/CampusUpdate.Api/CampusUpdate.Api.csproj
+
+      - name: Check model and apply pending migrations
+        run: |
+          dotnet tool run dotnet-ef migrations has-pending-model-changes --project src/CampusUpdate.Infrastructure --startup-project src/CampusUpdate.Api
+          dotnet tool run dotnet-ef database update --project src/CampusUpdate.Infrastructure --startup-project src/CampusUpdate.Api
