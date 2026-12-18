@@ -90,13 +90,26 @@ jobs:
               connection = os.environ.get("STAGING_DATABASE_CONNECTION_STRING", "")
               if not connection:
                   import json
+                  import subprocess
                   service = json.loads((Path(os.environ["RUNNER_TEMP"]) / "staging-service.json").read_text())
                   containers = service.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
                   variables = [item for container in containers for item in container.get("env", [])]
                   entry = next((item for item in variables if item.get("name") == "ConnectionStrings__Postgres"), {})
                   connection = entry.get("value", "")
+                  if not connection:
+                      reference = entry.get("valueFrom", {}).get("secretKeyRef", {})
+                      secret = reference.get("name", "").split("/")[-1]
+                      version = reference.get("key", "latest")
+                      if secret:
+                          try:
+                              connection = subprocess.check_output(
+                                  ["gcloud", "secrets", "versions", "access", version,
+                                   "--secret", secret, "--project", "campus-update-514514"],
+                                  text=True, stderr=subprocess.DEVNULL).strip()
+                          except subprocess.CalledProcessError:
+                              raise SystemExit("Grant the staging deploy service account Secret Manager access or set STAGING_DATABASE_CONNECTION_STRING.") from None
               if not connection:
-                  raise SystemExit("Set STAGING_DATABASE_CONNECTION_STRING when the Cloud Run connection is stored as a secret reference.")
+                  raise SystemExit("Set STAGING_DATABASE_CONNECTION_STRING; the staging Cloud Run connection could not be read.")
           else:
               raise SystemExit("Unsupported database migration environment.")
 
